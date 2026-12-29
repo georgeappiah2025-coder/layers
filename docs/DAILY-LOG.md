@@ -11,3 +11,5 @@ Layers started: Layer 1 like Avalanche, Rust node, Move contracts, testnet proto
 Verified: `cargo test --workspace` passes, SDK tests pass, no legacy naming in the repo.
 GitHub: private repo georgeappiah2025-coder/layers created by Kwame, Day 1 pushed by Muse.
 Tomorrow (Day 2): genesis and validator set hardening, single-node block production.
+
+README rewritten as the product and funding record: problem, solution, architecture, what is built today with test proof, 30-day proof points, business model hypotheses, comparison, security rules. No traction or performance claims added.
