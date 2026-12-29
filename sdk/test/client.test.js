@@ -1,0 +1,146 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  LAYERS_TESTNET,
+  LayersClient,
+  LayersRpcError,
+  isValidAddress,
+  formatTLAY,
+} from "../src/index.js";
+
+const RPC_URL = "http://127.0.0.1:8080/rpc";
+const ADDRESS = "0x" + "ab".repeat(32); // 32-byte Move address
+
+// Mocked fetch: records requests, returns a canned JSON-RPC payload.
+// No network is touched in any test.
+function mockFetch(resultOrHandler) {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const request = JSON.parse(options.body);
+    calls.push({ url, request });
+    const payload =
+      typeof resultOrHandler === "function"
+        ? resultOrHandler(request)
+        : { jsonrpc: "2.0", id: request.id, result: resultOrHandler };
+    return {
+      ok: payload.__httpStatus ? payload.__httpStatus < 400 : true,
+      status: payload.__httpStatus ?? 200,
+      json: async () => payload,
+    };
+  };
+  return { fetchImpl, calls };
+}
+
+test("provisional testnet config is layers-testnet-1 / tLAY / 8 decimals", () => {
+  assert.equal(LAYERS_TESTNET.network, "layers-testnet-1");
+  assert.equal(LAYERS_TESTNET.nativeCoin.symbol, "tLAY");
+  assert.equal(LAYERS_TESTNET.nativeCoin.decimals, 8);
+  assert.equal(LAYERS_TESTNET.testnet, true);
+  assert.equal(LAYERS_TESTNET.provisional, true);
+  assert.equal(LAYERS_TESTNET.rpcUrl, null);
+});
+
+test("networkId() calls layers_network and returns the network name", async () => {
+  const { fetchImpl, calls } = mockFetch("layers-testnet-1");
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  assert.equal(await client.networkId(), "layers-testnet-1");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, RPC_URL);
+  assert.equal(calls[0].request.method, "layers_network");
+  assert.deepEqual(calls[0].request.params, []);
+  assert.equal(calls[0].request.jsonrpc, "2.0");
+});
+
+test("chainId() is the network name string, not a numeric EVM id", async () => {
+  const { fetchImpl } = mockFetch("layers-testnet-1");
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  const id = await client.chainId();
+  assert.equal(typeof id, "string");
+  assert.equal(id, "layers-testnet-1");
+});
+
+test("assertNetwork() passes on layers-testnet-1 and refuses another network", async () => {
+  const good = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch("layers-testnet-1").fetchImpl });
+  assert.equal(await good.assertNetwork(), "layers-testnet-1");
+
+  const bad = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch("layers-mainnet-1").fetchImpl });
+  await assert.rejects(() => bad.assertNetwork(), LayersRpcError);
+});
+
+test("blockHeight() parses a string u64 and a number", async () => {
+  const fromString = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch("12345").fetchImpl });
+  assert.equal(await fromString.blockHeight(), 12345);
+
+  const { fetchImpl, calls } = mockFetch(678);
+  const fromNumber = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  assert.equal(await fromNumber.blockHeight(), 678);
+  assert.equal(calls[0].request.method, "layers_blockHeight");
+});
+
+test("balance() returns tLAY base units as BigInt and sends normalized address", async () => {
+  const { fetchImpl, calls } = mockFetch("150000000"); // 1.5 tLAY at 8 decimals
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  const balance = await client.balance("0x" + "AB".repeat(32));
+  assert.equal(balance, 150000000n);
+  assert.equal(calls[0].request.method, "layers_balance");
+  assert.deepEqual(calls[0].request.params, [ADDRESS]);
+});
+
+test("address validation accepts only 0x + 64 hex characters", async () => {
+  assert.equal(isValidAddress(ADDRESS), true);
+  assert.equal(isValidAddress("0x" + "ab".repeat(20)), false); // 20-byte EVM-style: rejected
+  assert.equal(isValidAddress("ab".repeat(32)), false); // missing 0x
+  assert.equal(isValidAddress("0x" + "zz".repeat(32)), false);
+  assert.equal(isValidAddress(null), false);
+
+  const { fetchImpl, calls } = mockFetch("0");
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  await assert.rejects(() => client.balance("0x1234"), LayersRpcError);
+  assert.equal(calls.length, 0); // rejected before any network call
+});
+
+test("JSON-RPC errors surface as LayersRpcError with code", async () => {
+  const { fetchImpl } = mockFetch((req) => ({
+    jsonrpc: "2.0",
+    id: req.id,
+    error: { code: -32601, message: "method not found" },
+  }));
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  await assert.rejects(
+    () => client.blockHeight(),
+    (err) => err instanceof LayersRpcError && err.code === -32601,
+  );
+});
+
+test("HTTP errors surface as LayersRpcError with httpStatus", async () => {
+  const { fetchImpl } = mockFetch(() => ({ __httpStatus: 503 }));
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  await assert.rejects(
+    () => client.networkId(),
+    (err) => err instanceof LayersRpcError && err.httpStatus === 503,
+  );
+});
+
+test("malformed results are rejected", async () => {
+  const badHeight = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch("-5").fetchImpl });
+  await assert.rejects(() => badHeight.blockHeight(), LayersRpcError);
+
+  const badBalance = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch("1.5").fetchImpl });
+  await assert.rejects(() => badBalance.balance(ADDRESS), LayersRpcError);
+
+  const badNetwork = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch(43114).fetchImpl });
+  await assert.rejects(() => badNetwork.networkId(), LayersRpcError);
+});
+
+test("formatTLAY formats 8-decimal base units without floating point", () => {
+  assert.equal(formatTLAY(0n), "0");
+  assert.equal(formatTLAY(100000000n), "1");
+  assert.equal(formatTLAY(150000000n), "1.5");
+  assert.equal(formatTLAY(1n), "0.00000001");
+  assert.equal(formatTLAY("123456789"), "1.23456789");
+});
+
+test("constructor requires rpcUrl", () => {
+  assert.throws(() => new LayersClient({}), LayersRpcError);
+  assert.throws(() => new LayersClient(), LayersRpcError);
+});

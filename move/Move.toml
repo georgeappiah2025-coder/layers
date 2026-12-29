@@ -1,0 +1,17 @@
+[package]
+name = "LayersFramework"
+version = "0.1.0"
+authors = ["Layers contributors"]
+
+# Reference dialect: Aptos-style Move, while the Day 3 VM spike decides
+# between aptos-move crates and sui-move for the Rust node.
+# No external dependencies yet on purpose: these modules use only the
+# Move standard library so the spike can compile them either way.
+
+[addresses]
+# PLACEHOLDER: framework address for the testnet prototype.
+# Must be replaced/confirmed at genesis before any public testnet.
+layers = "0x1"
+
+[dev-addresses]
+layers = "0x1"

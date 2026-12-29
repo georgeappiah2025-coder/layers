@@ -1,0 +1,51 @@
+{
+  "network": "layers-testnet-1",
+  "chain_name": "Layers Testnet",
+  "genesis_version": 1,
+  "testnet_only": true,
+  "native_coin": {
+    "symbol": "tLAY",
+    "decimals": 8,
+    "note": "Testnet gas coin only. No value, no token sale."
+  },
+  "consensus": {
+    "family": "snowman-style sampling",
+    "status": "planned, not yet implemented in layers-node"
+  },
+  "execution": {
+    "vm": "move",
+    "status": "planned, Move VM integration not yet implemented in layers-node"
+  },
+  "validators": [
+    {
+      "id": "validator-1",
+      "public_key": "PLACEHOLDER_REPLACE_WITH_OFFLINE_GENERATED_PUBLIC_KEY_1",
+      "voting_power": 20
+    },
+    {
+      "id": "validator-2",
+      "public_key": "PLACEHOLDER_REPLACE_WITH_OFFLINE_GENERATED_PUBLIC_KEY_2",
+      "voting_power": 20
+    },
+    {
+      "id": "validator-3",
+      "public_key": "PLACEHOLDER_REPLACE_WITH_OFFLINE_GENERATED_PUBLIC_KEY_3",
+      "voting_power": 20
+    },
+    {
+      "id": "validator-4",
+      "public_key": "PLACEHOLDER_REPLACE_WITH_OFFLINE_GENERATED_PUBLIC_KEY_4",
+      "voting_power": 20
+    },
+    {
+      "id": "validator-5",
+      "public_key": "PLACEHOLDER_REPLACE_WITH_OFFLINE_GENERATED_PUBLIC_KEY_5",
+      "voting_power": 20
+    }
+  ],
+  "warnings": [
+    "Testnet prototype only. No mainnet, no real funds, not audited.",
+    "Placeholder validator keys must be replaced before starting a real validator set.",
+    "Never put private keys or mnemonics in this file or in the repository."
+  ]
+}

@@ -1,0 +1,16 @@
+/target
+**/*.rs.bk
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+mnemonic*
+*private*key*
+validator-keys/
+node-data/
+__pycache__/
+node_modules/
+move/build/
+.DS_Store
+*.log

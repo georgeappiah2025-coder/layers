@@ -1,0 +1,9 @@
+[package]
+name = "layers-consensus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Snowman-style repeated-subsampling consensus for Layers (testnet prototype)"
+
+[dependencies]
+layers-types = { path = "../layers-types" }

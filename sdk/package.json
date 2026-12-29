@@ -1,0 +1,1 @@
+{"description":"Dependency-free JavaScript SDK for the Layers testnet (Rust Layer 1 with Move contracts). Testnet prototype only.","engines":{"node":">=18"},"exports":{".":"./src/index.js"},"license":"MIT","main":"src/index.js","name":"@layers/sdk","scripts":{"test":"node --test"},"type":"module","version":"0.1.0"}

@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/layers-types",
+    "crates/layers-consensus",
+    "crates/layers-node",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+version = "0.1.0"

@@ -1,0 +1,12 @@
+[package]
+name = "layers-node"
+version = "0.1.0"
+edition = "2021"
+description = "Layers testnet node binary and CLI (prototype)"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "layers-node"
+path = "src/main.rs"
+
+[dependencies]

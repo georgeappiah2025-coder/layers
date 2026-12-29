@@ -1,0 +1,8 @@
+[package]
+name = "layers-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core types for Layers, an Avalanche-style Layer 1 in Rust with Move contracts (testnet prototype)"
+
+[dependencies]
