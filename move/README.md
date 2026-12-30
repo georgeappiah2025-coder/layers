@@ -37,6 +37,7 @@ trade-off is that framework services are not used yet:
 | `sources/account.move` | Account resource with sequence number (replay protection) and 32-byte ed25519 authentication key. |
 | `sources/agent_account.move` | Owner-funded vault an agent can spend from within per-transaction and per-day limits, recipient allowlist, instant owner pause and withdrawal. |
 | `sources/identity.move` | Consent-based hashed identity records. Subject-only grant/replace/revoke, no admin, no raw personal data, expiry and versioning. Self-asserted is not verified, and a hash is not a ZK proof. |
+| `sources/validator_set.move` | Genesis validator registry mirroring the Rust set: 5 validators, weight 20 each in the `layers-testnet-1` template, framework-managed adds, provisional round-robin proposer by height. Genesis registry only; staking design is Day 18. Real validator keys are generated offline, never in this repo. |
 
 ## How this maps to the Rust node
 
@@ -57,6 +58,9 @@ Already written as `#[test]` in-module, to run at first compile:
 - coin: register, mint, transfer balances and supply; non-framework mint aborts
 - account: create, sequence increments
 - identity: grant/revoke validity and versioning; expiry boundary
+- validator_set: initialise, add 5 validators, total power/count,
+  proposer rotation including wrap; duplicate, zero voting power and
+  non-framework adds abort
 
 To add on Days 9 to 11 once the VM runs:
 - agent account: over per-tx limit aborts, over daily limit aborts, window

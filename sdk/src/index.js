@@ -1,5 +1,7 @@
-// Layers SDK — Day 1
+// Layers SDK — Day 2
 // Dependency-free JSON-RPC client for the Layers testnet.
+// No public RPC exists yet: methods target the planned RPC surface
+// (Day 12) and are exercised against mocked fetch in tests, not live.
 // Layers is a Rust Layer 1 with Move contracts. There is no EVM chain ID:
 // the network is identified by name, e.g. "layers-testnet-1".
 // Testnet prototype only. This client never holds keys and never signs.
@@ -37,6 +39,20 @@ export function assertAddress(address) {
     );
   }
   return address.toLowerCase();
+}
+
+// Block/transaction hashes are also 32 bytes: same 0x + 64 hex format.
+export function isValidHash(hash) {
+  return typeof hash === "string" && ADDRESS_RE.test(hash);
+}
+
+export function assertHash(hash) {
+  if (!isValidHash(hash)) {
+    throw new LayersRpcError(
+      `Invalid Layers hash: expected 0x followed by 64 hex characters (32 bytes), got ${JSON.stringify(hash)}`,
+    );
+  }
+  return hash.toLowerCase();
 }
 
 // Parse an unsigned integer returned as a JSON number or a decimal string
@@ -161,5 +177,67 @@ export class LayersClient {
   async balance(address) {
     const normalized = assertAddress(address);
     return parseU64(await this.rpc("layers_balance", [normalized]), "balance");
+  }
+
+  // Genesis/current validator set from the planned RPC surface (Day 12);
+  // no public RPC exists yet. Returns [{ address, votingPower: BigInt }].
+  async validators() {
+    const result = await this.rpc("layers_validators");
+    if (!Array.isArray(result) || result.length === 0) {
+      throw new LayersRpcError(
+        `Malformed validators: expected non-empty array, got ${JSON.stringify(result)}`,
+      );
+    }
+    const seen = new Set();
+    return result.map((entry, index) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new LayersRpcError(
+          `Malformed validators[${index}]: expected object, got ${JSON.stringify(entry)}`,
+        );
+      }
+      const address = assertAddress(entry.address);
+      if (seen.has(address)) {
+        throw new LayersRpcError(`Malformed validators: duplicate validator address ${address}`);
+      }
+      seen.add(address);
+      const votingPower = parseU64(entry.votingPower, `validators[${index}].votingPower`);
+      if (votingPower === 0n) {
+        throw new LayersRpcError(`Malformed validators[${index}].votingPower: must be > 0`);
+      }
+      return { address, votingPower };
+    });
+  }
+
+  // Block at a given height from the planned RPC surface (Day 12);
+  // no public RPC exists yet.
+  // Returns { height, hash, parentHash, proposer, timestamp: BigInt, txCount }.
+  async block(height) {
+    if (!Number.isSafeInteger(height) || height < 0) {
+      throw new LayersRpcError(
+        `Invalid block height: expected non-negative safe integer, got ${JSON.stringify(height)}`,
+      );
+    }
+    const result = await this.rpc("layers_block", [height]);
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+      throw new LayersRpcError(`Malformed block: expected object, got ${JSON.stringify(result)}`);
+    }
+    const resultHeight = parseU64(result.height, "block.height");
+    if (resultHeight !== BigInt(height)) {
+      throw new LayersRpcError(
+        `Malformed block: requested height ${height}, node returned height ${resultHeight}`,
+      );
+    }
+    const txCount = parseU64(result.txCount, "block.txCount");
+    if (txCount > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new LayersRpcError(`Block txCount ${txCount} exceeds safe integer range`);
+    }
+    return {
+      height,
+      hash: assertHash(result.hash),
+      parentHash: assertHash(result.parentHash),
+      proposer: assertAddress(result.proposer),
+      timestamp: parseU64(result.timestamp, "block.timestamp"),
+      txCount: Number(txCount),
+    };
   }
 }

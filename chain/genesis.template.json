@@ -10,7 +10,7 @@
   },
   "consensus": {
     "family": "snowman-style sampling",
-    "status": "planned, not yet implemented in layers-node"
+    "status": "Snowman-style state machine implemented in layers-consensus, not yet networked; single-node block production in layers-node"
   },
   "execution": {
     "vm": "move",

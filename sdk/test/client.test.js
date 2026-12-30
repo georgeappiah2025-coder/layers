@@ -5,6 +5,7 @@ import {
   LayersClient,
   LayersRpcError,
   isValidAddress,
+  isValidHash,
   formatTLAY,
 } from "../src/index.js";
 
@@ -143,4 +144,97 @@ test("formatTLAY formats 8-decimal base units without floating point", () => {
 test("constructor requires rpcUrl", () => {
   assert.throws(() => new LayersClient({}), LayersRpcError);
   assert.throws(() => new LayersClient(), LayersRpcError);
+});
+
+// Day 2: validators()/block() target the planned RPC surface (Day 12);
+// no public RPC exists yet, so these run against mocked fetch only.
+const VALIDATOR_ADDRESSES = ["11", "22", "33", "44", "55"].map((pair) => "0x" + pair.repeat(32));
+
+test("validators() returns the 5-validator set with voting power as BigInt", async () => {
+  const { fetchImpl, calls } = mockFetch(
+    VALIDATOR_ADDRESSES.map((address) => ({ address, votingPower: "20" })),
+  );
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  const validators = await client.validators();
+  assert.deepEqual(
+    validators,
+    VALIDATOR_ADDRESSES.map((address) => ({ address, votingPower: 20n })),
+  );
+  assert.equal(calls[0].request.method, "layers_validators");
+  assert.deepEqual(calls[0].request.params, []);
+});
+
+test("validators() rejects duplicate, zero-power, empty and malformed sets", async () => {
+  const cases = [
+    // duplicate address (case-insensitive)
+    [
+      { address: VALIDATOR_ADDRESSES[0], votingPower: 20 },
+      { address: VALIDATOR_ADDRESSES[0].toUpperCase().replace("0X", "0x"), votingPower: 20 },
+    ],
+    [{ address: VALIDATOR_ADDRESSES[0], votingPower: 0 }], // zero voting power
+    [], // empty set
+    "not-an-array",
+    [{ address: "0x1234", votingPower: 20 }], // malformed address
+    [{ address: VALIDATOR_ADDRESSES[0], votingPower: "-1" }], // malformed voting power
+    [null],
+  ];
+  for (const result of cases) {
+    const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch(result).fetchImpl });
+    await assert.rejects(() => client.validators(), LayersRpcError);
+  }
+});
+
+const BLOCK = {
+  height: "7",
+  hash: "0x" + "CD".repeat(32),
+  parentHash: "0x" + "ef".repeat(32),
+  proposer: "0x" + "AB".repeat(32),
+  timestamp: "1700000000",
+  txCount: "3",
+};
+
+test("block() returns a validated, normalized block", async () => {
+  const { fetchImpl, calls } = mockFetch(BLOCK);
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  assert.deepEqual(await client.block(7), {
+    height: 7,
+    hash: "0x" + "cd".repeat(32),
+    parentHash: "0x" + "ef".repeat(32),
+    proposer: ADDRESS,
+    timestamp: 1700000000n,
+    txCount: 3,
+  });
+  assert.equal(calls[0].request.method, "layers_block");
+  assert.deepEqual(calls[0].request.params, [7]);
+  assert.equal(isValidHash(BLOCK.hash), true);
+  assert.equal(isValidHash("0x1234"), false);
+});
+
+test("block() rejects height mismatch and malformed hash", async () => {
+  const mismatch = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ ...BLOCK, height: 8 }).fetchImpl,
+  });
+  await assert.rejects(() => mismatch.block(7), LayersRpcError);
+
+  const badHash = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ ...BLOCK, hash: "0x1234" }).fetchImpl,
+  });
+  await assert.rejects(() => badHash.block(7), LayersRpcError);
+
+  const badParent = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ ...BLOCK, parentHash: null }).fetchImpl,
+  });
+  await assert.rejects(() => badParent.block(7), LayersRpcError);
+});
+
+test("block() rejects an invalid height argument before any network call", async () => {
+  const { fetchImpl, calls } = mockFetch(BLOCK);
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  for (const height of [-1, 1.5, "7", Number.MAX_SAFE_INTEGER + 1, NaN, null]) {
+    await assert.rejects(() => client.block(height), LayersRpcError);
+  }
+  assert.equal(calls.length, 0); // rejected before any network call
 });

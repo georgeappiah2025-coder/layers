@@ -1,8 +1,11 @@
-//! Layers node CLI — Day 1 testnet prototype.
+//! Layers node CLI — Day 2 testnet prototype.
 //!
-//! This binary intentionally does not run networking or consensus yet.
-//! `run --dev` prints the planned boot sequence and exits cleanly so nobody
-//! mistakes this skeleton for a live chain.
+//! `run --dev` produces blocks on a single in-memory node (see
+//! [`chain::SingleNodeChain`]). It does not run networking, consensus
+//! finality or Move execution, and persists nothing, so nobody mistakes it
+//! for a live chain.
+
+mod chain;
 
 use std::env;
 use std::fs::OpenOptions;
@@ -13,7 +16,7 @@ use std::process::ExitCode;
 const NETWORK: &str = "layers-testnet-1";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The Day 1 genesis template.
+/// The genesis template.
 ///
 /// Deterministic on purpose: `layers-node init` writes exactly this, and
 /// `chain/genesis.template.json` in the repo is a copy of it. Validator
@@ -33,7 +36,7 @@ fn genesis_json() -> &'static str {
   },
   "consensus": {
     "family": "snowman-style sampling",
-    "status": "planned, not yet implemented in layers-node"
+    "status": "Snowman-style state machine implemented in layers-consensus, not yet networked; single-node block production in layers-node"
   },
   "execution": {
     "vm": "move",
@@ -82,11 +85,13 @@ fn print_usage() {
          USAGE:\n\
          \x20   layers-node init [--out <path>]\n\
          \x20   layers-node status\n\
-         \x20   layers-node run --dev\n\
+         \x20   layers-node run --dev [--blocks N]\n\
          \n\
          init    Write genesis.json for {NETWORK} (refuses to overwrite)\n\
          status  Print network, version and testnet warning\n\
-         run     Day 1 boot-sequence stub only; no networking or consensus yet"
+         run     Produce N empty blocks (default 3, max 1000) on a single\n\
+         \x20       in-memory dev node; no peers, no consensus finality,\n\
+         \x20       no Move execution, nothing persisted"
     );
 }
 
@@ -157,34 +162,112 @@ fn cmd_status() -> ExitCode {
     println!("  network:  {NETWORK}");
     println!("  version:  {VERSION}");
     println!("  coin:     tLAY (8 decimals, testnet only, no value)");
-    println!("  status:   Day 1 prototype; networking and consensus not yet implemented");
+    println!("  status:   Day 2 prototype; single-node in-memory block production, networking and consensus finality not yet implemented");
     println!("WARNING: testnet prototype only. No mainnet, no real funds, not audited.");
     ExitCode::SUCCESS
 }
 
 fn cmd_run(args: &[String]) -> ExitCode {
-    if !args.iter().any(|a| a == "--dev") {
-        eprintln!("error: only `layers-node run --dev` exists on Day 1");
-        print_usage();
-        return ExitCode::from(2);
+    let mut dev = false;
+    let mut blocks: u64 = 3;
+    let mut blocks_seen = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--dev" {
+            dev = true;
+        } else if arg == "--blocks" || arg.starts_with("--blocks=") {
+            if blocks_seen {
+                eprintln!("error: --blocks given more than once");
+                print_usage();
+                return ExitCode::from(2);
+            }
+            blocks_seen = true;
+            let value = if arg == "--blocks" {
+                i += 1;
+                match args.get(i) {
+                    Some(v) => v.as_str(),
+                    None => {
+                        eprintln!("error: --blocks needs a value (0..=1000)");
+                        return ExitCode::from(2);
+                    }
+                }
+            } else {
+                &arg["--blocks=".len()..]
+            };
+            match value.parse::<u64>() {
+                Ok(n) if n <= 1000 => blocks = n,
+                _ => {
+                    eprintln!("error: --blocks must be an integer in 0..=1000, got {value:?}");
+                    return ExitCode::from(2);
+                }
+            }
+        } else {
+            eprintln!("error: unknown run argument: {arg}");
+            print_usage();
+            return ExitCode::from(2);
+        }
+        i += 1;
     }
-    if args.iter().any(|a| a != "--dev") {
-        eprintln!("error: unknown run argument");
+    if !dev {
+        eprintln!("error: only `layers-node run --dev [--blocks N]` exists on Day 2");
         print_usage();
         return ExitCode::from(2);
     }
 
+    let genesis_timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut chain = match chain::SingleNodeChain::dev(genesis_timestamp) {
+        Ok(chain) => chain,
+        Err(problems) => {
+            for problem in &problems {
+                eprintln!("error: invalid dev genesis: {problem}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+
     println!("Layers node {VERSION} starting in --dev mode");
-    println!("  network: {NETWORK}");
-    println!("Boot sequence (stub):");
-    println!("  [stub] load genesis and validator set");
-    println!("  [stub] open local storage");
-    println!("  [stub] start peer networking");
-    println!("  [stub] start Snowman-style consensus");
-    println!("  [stub] start Move execution");
-    println!("  [stub] start RPC");
-    println!("Not yet networking or consensus: no peers were contacted, no blocks");
-    println!("were produced, and this is not a live chain. Exiting cleanly.");
+    println!("  network: {}", chain.genesis().network_name);
+    println!("  mode:    single node, in-memory only; no peers, no consensus");
+    println!("           finality, no Move execution, nothing persisted");
+    println!(
+        "  validators: {} dev placeholders, total stake weight {}",
+        chain.validator_set().len(),
+        chain.validator_set().total_stake_weight()
+    );
+    let genesis = chain.tip().clone();
+    println!(
+        "  genesis: height {} hash {} proposer {}",
+        genesis.height,
+        genesis.hash().to_hex(),
+        genesis.proposer.to_hex()
+    );
+    for n in 1..=blocks {
+        match chain.produce_block(Vec::new(), genesis_timestamp + n) {
+            Ok(block) => println!(
+                "  block:   height {} hash {} proposer {}",
+                block.height,
+                block.hash().to_hex(),
+                block.proposer.to_hex()
+            ),
+            Err(problems) => {
+                for problem in &problems {
+                    eprintln!("error: could not produce block {n}: {problem}");
+                }
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    println!(
+        "Produced {blocks} empty block(s) in memory; tip height {}, {} block(s) held.",
+        chain.height(),
+        chain.blocks().len()
+    );
+    println!("This is not a live chain: no peers were contacted, no consensus");
+    println!("finality was reached, no Move code ran, and nothing was persisted.");
     println!("WARNING: testnet prototype only. No mainnet, no real funds, not audited.");
     ExitCode::SUCCESS
 }

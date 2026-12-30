@@ -302,6 +302,41 @@ impl Block {
         }
         Hash(out)
     }
+
+    /// Check that this block can directly follow `parent`.
+    ///
+    /// Returns every problem found; an empty vector means the block is a
+    /// valid successor on height, parent link and timestamp. This does not
+    /// check the proposer, transactions or signatures.
+    pub fn validate_next(&self, parent: &Block) -> Vec<String> {
+        let mut problems = Vec::new();
+        match parent.height.checked_add(1) {
+            Some(expected_height) => {
+                if self.height != expected_height {
+                    problems.push(format!(
+                        "height {} does not follow parent height {}",
+                        self.height, parent.height
+                    ));
+                }
+            }
+            None => {
+                problems.push(format!(
+                    "parent height {} has no successor height",
+                    parent.height
+                ));
+            }
+        }
+        if self.parent_hash != parent.hash() {
+            problems.push("parent_hash does not match parent block hash".to_string());
+        }
+        if self.timestamp < parent.timestamp {
+            problems.push(format!(
+                "timestamp {} is before parent timestamp {}",
+                self.timestamp, parent.timestamp
+            ));
+        }
+        problems
+    }
 }
 
 /// A validator in the Layers validator set.
@@ -316,6 +351,97 @@ pub struct Validator {
 impl Validator {
     pub const fn new(id: Address, stake_weight: u64) -> Self {
         Self { id, stake_weight }
+    }
+}
+
+/// Collect every problem with a proposed validator list.
+///
+/// Shared by [`ValidatorSet::new`] and [`GenesisConfig::validate`] so both
+/// report the same problems in the same words.
+fn validate_validators(validators: &[Validator]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if validators.is_empty() {
+        problems.push("validator set is empty".to_string());
+    }
+    for (i, validator) in validators.iter().enumerate() {
+        if validator.id.is_zero() {
+            problems.push(format!("validator {i} has the zero address"));
+        }
+        if validator.stake_weight == 0 {
+            problems.push(format!("validator {i} has zero stake weight"));
+        }
+        if validators[..i]
+            .iter()
+            .any(|earlier| earlier.id == validator.id)
+        {
+            problems.push(format!("validator {i} duplicates an earlier validator id"));
+        }
+    }
+    problems
+}
+
+/// A validated, non-empty set of validators, kept in the order supplied.
+///
+/// Construction rejects an empty set, the zero address, zero stake weight
+/// and duplicate validator ids, so a `ValidatorSet` value is always usable
+/// for proposer selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatorSet {
+    validators: Vec<Validator>,
+}
+
+impl ValidatorSet {
+    /// Build a validator set, collecting every problem found.
+    pub fn new(validators: Vec<Validator>) -> Result<Self, Vec<String>> {
+        let problems = validate_validators(&validators);
+        if problems.is_empty() {
+            Ok(Self { validators })
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// The validators, in the order they were supplied.
+    pub fn validators(&self) -> &[Validator] {
+        &self.validators
+    }
+
+    pub fn len(&self) -> usize {
+        self.validators.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.validators.is_empty()
+    }
+
+    /// Sum of validator stake weights, saturating on overflow.
+    pub fn total_stake_weight(&self) -> u64 {
+        self.validators
+            .iter()
+            .fold(0u64, |acc, v| acc.saturating_add(v.stake_weight))
+    }
+
+    pub fn contains(&self, id: Address) -> bool {
+        self.validators.iter().any(|v| v.id == id)
+    }
+
+    pub fn get(&self, id: Address) -> Option<Validator> {
+        self.validators.iter().find(|v| v.id == id).copied()
+    }
+
+    /// The proposer for `height`, chosen by deterministic round-robin in
+    /// stored order: height 0 is the first validator, height 1 the second,
+    /// wrapping around at the end of the set.
+    ///
+    /// This is provisional proposer selection for single-node and dev use
+    /// only. It is not stake-weighted sampling and it provides no finality;
+    /// real consensus sampling replaces it later.
+    pub fn proposer_for_height(&self, height: u64) -> Option<Validator> {
+        if self.validators.is_empty() {
+            return None;
+        }
+        let index = (height % self.validators.len() as u64) as usize;
+        Some(self.validators[index])
     }
 }
 
@@ -351,32 +477,62 @@ impl GenesisConfig {
     }
 
     /// Basic sanity checks. Returns every problem found, empty if valid.
+    ///
+    /// This prototype only supports the `layers-testnet-1` testnet with
+    /// native testnet coin `tLAY` at 8 decimals, so any other network name,
+    /// symbol or decimals value is rejected rather than silently accepted.
     pub fn validate(&self) -> Vec<String> {
         let mut problems = Vec::new();
-        if self.network_name.is_empty() {
-            problems.push("network_name is empty".to_string());
+        if self.network_name != "layers-testnet-1" {
+            problems.push(format!(
+                "network_name must be \"layers-testnet-1\", got {:?}",
+                self.network_name
+            ));
         }
-        if self.native_coin_symbol.is_empty() {
-            problems.push("native_coin_symbol is empty".to_string());
+        if self.native_coin_symbol != "tLAY" {
+            problems.push(format!(
+                "native_coin_symbol must be \"tLAY\", got {:?}",
+                self.native_coin_symbol
+            ));
         }
-        if self.validators.is_empty() {
-            problems.push("validator set is empty".to_string());
+        if self.native_coin_decimals != 8 {
+            problems.push(format!(
+                "native_coin_decimals must be 8, got {}",
+                self.native_coin_decimals
+            ));
         }
-        for (i, validator) in self.validators.iter().enumerate() {
-            if validator.id.is_zero() {
-                problems.push(format!("validator {i} has the zero address"));
-            }
-            if validator.stake_weight == 0 {
-                problems.push(format!("validator {i} has zero stake weight"));
-            }
-            if self.validators[..i]
-                .iter()
-                .any(|earlier| earlier.id == validator.id)
-            {
-                problems.push(format!("validator {i} duplicates an earlier validator id"));
-            }
+        if self.genesis_timestamp == 0 {
+            problems.push("genesis_timestamp is zero".to_string());
         }
+        problems.extend(validate_validators(&self.validators));
         problems
+    }
+
+    /// The genesis validators as a validated [`ValidatorSet`].
+    pub fn validator_set(&self) -> Result<ValidatorSet, Vec<String>> {
+        ValidatorSet::new(self.validators.clone())
+    }
+
+    /// The genesis block for this configuration: height 0, zero parent
+    /// hash, no transactions, timestamped at `genesis_timestamp` and
+    /// proposed by the first validator.
+    ///
+    /// Validates the whole configuration first and returns every problem
+    /// found instead of a block if anything is wrong.
+    pub fn genesis_block(&self) -> Result<Block, Vec<String>> {
+        let problems = self.validate();
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        // Validation guarantees a non-empty validator set.
+        let proposer = self.validators[0].id;
+        Ok(Block::new(
+            0,
+            Hash::ZERO,
+            Vec::new(),
+            self.genesis_timestamp,
+            proposer,
+        ))
     }
 }
 
@@ -474,12 +630,197 @@ mod tests {
                 Validator::new(addr(1), 10),
                 Validator::new(addr(1), 10),
             ],
-            0,
+            1_700_000_000,
         );
         let problems = genesis.validate();
         assert_eq!(problems.len(), 3, "{problems:?}");
 
         let empty = GenesisConfig::default();
         assert!(empty.validate().iter().any(|p| p.contains("empty")));
+    }
+
+    #[test]
+    fn validator_set_accepts_valid_set_and_looks_up_members() {
+        let set = ValidatorSet::new(vec![
+            Validator::new(addr(1), 100),
+            Validator::new(addr(2), u64::MAX),
+        ])
+        .unwrap();
+        assert_eq!(set.len(), 2);
+        assert!(!set.is_empty());
+        assert_eq!(set.validators()[0].id, addr(1));
+        assert_eq!(set.total_stake_weight(), u64::MAX, "saturating sum");
+        assert!(set.contains(addr(2)));
+        assert!(!set.contains(addr(3)));
+        assert_eq!(set.get(addr(1)), Some(Validator::new(addr(1), 100)));
+        assert_eq!(set.get(addr(3)), None);
+    }
+
+    #[test]
+    fn validator_set_rejects_each_problem_and_collects_all() {
+        assert_eq!(
+            ValidatorSet::new(Vec::new()).unwrap_err().len(),
+            1,
+            "empty set"
+        );
+        assert_eq!(
+            ValidatorSet::new(vec![Validator::new(Address::ZERO, 10)])
+                .unwrap_err()
+                .len(),
+            1,
+            "zero address"
+        );
+        assert_eq!(
+            ValidatorSet::new(vec![Validator::new(addr(1), 0)])
+                .unwrap_err()
+                .len(),
+            1,
+            "zero stake weight"
+        );
+        assert_eq!(
+            ValidatorSet::new(vec![
+                Validator::new(addr(1), 10),
+                Validator::new(addr(1), 20),
+            ])
+            .unwrap_err()
+            .len(),
+            1,
+            "duplicate id"
+        );
+
+        let all = ValidatorSet::new(vec![
+            Validator::new(Address::ZERO, 0),
+            Validator::new(addr(1), 10),
+            Validator::new(addr(1), 10),
+        ])
+        .unwrap_err();
+        assert_eq!(all.len(), 3, "{all:?}");
+    }
+
+    #[test]
+    fn proposer_rotates_round_robin_and_wraps() {
+        let set = ValidatorSet::new(vec![
+            Validator::new(addr(1), 10),
+            Validator::new(addr(2), 10),
+            Validator::new(addr(3), 10),
+        ])
+        .unwrap();
+        let proposers: Vec<Address> = (0..7)
+            .map(|height| set.proposer_for_height(height).unwrap().id)
+            .collect();
+        assert_eq!(
+            proposers,
+            vec![
+                addr(1),
+                addr(2),
+                addr(3),
+                addr(1),
+                addr(2),
+                addr(3),
+                addr(1)
+            ]
+        );
+        // Height 0 is the first validator, matching the genesis proposer.
+        assert_eq!(set.proposer_for_height(0).unwrap().id, addr(1));
+    }
+
+    #[test]
+    fn genesis_rejects_wrong_network_symbol_decimals_and_zero_timestamp() {
+        let valid = || {
+            GenesisConfig::testnet(vec![Validator::new(addr(1), 100)], 1_700_000_000)
+        };
+        assert!(valid().validate().is_empty());
+
+        let mut wrong_network = valid();
+        wrong_network.network_name = "layers-mainnet-1".to_string();
+        assert_eq!(wrong_network.validate().len(), 1);
+
+        let mut wrong_symbol = valid();
+        wrong_symbol.native_coin_symbol = "LAY".to_string();
+        assert_eq!(wrong_symbol.validate().len(), 1);
+
+        let mut wrong_decimals = valid();
+        wrong_decimals.native_coin_decimals = 18;
+        assert_eq!(wrong_decimals.validate().len(), 1);
+
+        let mut zero_timestamp = valid();
+        zero_timestamp.genesis_timestamp = 0;
+        assert_eq!(zero_timestamp.validate().len(), 1);
+    }
+
+    #[test]
+    fn genesis_block_contents_and_validator_set() {
+        let genesis = GenesisConfig::testnet(
+            vec![Validator::new(addr(1), 100), Validator::new(addr(2), 50)],
+            1_700_000_000,
+        );
+        let set = genesis.validator_set().unwrap();
+        assert_eq!(set.len(), 2);
+        assert_eq!(set.total_stake_weight(), genesis.total_stake_weight());
+
+        let block = genesis.genesis_block().unwrap();
+        assert_eq!(block.height, 0);
+        assert_eq!(block.parent_hash, Hash::ZERO);
+        assert!(block.txs.is_empty());
+        assert_eq!(block.timestamp, 1_700_000_000);
+        assert_eq!(block.proposer, addr(1));
+        assert_eq!(
+            block.proposer,
+            set.proposer_for_height(0).unwrap().id,
+            "genesis proposer matches round-robin height 0"
+        );
+    }
+
+    #[test]
+    fn genesis_block_rejects_invalid_genesis() {
+        let no_validators = GenesisConfig::testnet(Vec::new(), 1_700_000_000);
+        assert!(no_validators.genesis_block().is_err());
+        assert!(no_validators.validator_set().is_err());
+
+        let mut wrong_network = GenesisConfig::testnet(
+            vec![Validator::new(addr(1), 100)],
+            1_700_000_000,
+        );
+        wrong_network.network_name = "somewhere-else".to_string();
+        let problems = wrong_network.genesis_block().unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn validate_next_accepts_good_successor() {
+        let parent = Block::new(0, Hash::ZERO, Vec::new(), 1_700_000_000, addr(1));
+        let next = Block::new(1, parent.hash(), Vec::new(), 1_700_000_000, addr(2));
+        assert!(next.validate_next(&parent).is_empty());
+        let later = Block::new(1, parent.hash(), Vec::new(), 1_700_000_100, addr(2));
+        assert!(later.validate_next(&parent).is_empty());
+    }
+
+    #[test]
+    fn validate_next_rejects_bad_height_parent_and_backwards_timestamp() {
+        let parent = Block::new(5, Hash::ZERO, Vec::new(), 1_700_000_000, addr(1));
+
+        let same_height =
+            Block::new(5, parent.hash(), Vec::new(), 1_700_000_000, addr(2));
+        assert_eq!(same_height.validate_next(&parent).len(), 1);
+
+        let skipped_height =
+            Block::new(7, parent.hash(), Vec::new(), 1_700_000_000, addr(2));
+        assert_eq!(skipped_height.validate_next(&parent).len(), 1);
+
+        let wrong_parent =
+            Block::new(6, Hash::ZERO, Vec::new(), 1_700_000_000, addr(2));
+        assert_eq!(wrong_parent.validate_next(&parent).len(), 1);
+
+        let backwards =
+            Block::new(6, parent.hash(), Vec::new(), 1_699_999_999, addr(2));
+        assert_eq!(backwards.validate_next(&parent).len(), 1);
+
+        // Every problem is collected, and a max-height parent does not
+        // overflow when looking for its successor.
+        let max_parent =
+            Block::new(u64::MAX, Hash::ZERO, Vec::new(), 1_700_000_000, addr(1));
+        let after_max =
+            Block::new(0, Hash::ZERO, Vec::new(), 1_699_999_999, addr(2));
+        assert_eq!(after_max.validate_next(&max_parent).len(), 3);
     }
 }

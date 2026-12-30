@@ -10,7 +10,7 @@ Layers is a sovereign Layer 1 blockchain being built in the open over 30 days, w
 
 On top of that base, Layers ships two framework modules most chains leave to applications: **agent accounts** with on-chain spending rules, and **consent-based financial identity**. The first users are builders of payments and AI-agent products in Africa, where mobile money proved the demand and the next step is programmable, cross-border, agent-ready money.
 
-> **Status: Day 1 of 30.** Testnet prototype. No mainnet, no token sale, no real funds, not audited. Everything below separates what is built and tested today from what is on the roadmap, because this repository is the product record we will raise funding on.
+> **Status: Day 2 of 30.** Testnet prototype. No mainnet, no token sale, no real funds, not audited. Everything below separates what is built and tested today from what is on the roadmap, because this repository is the product record we will raise funding on.
 
 ## The problem
 
@@ -63,15 +63,15 @@ flowchart TD
 
 ## What is built today
 
-Day 1, 29 December 2026, verified by running the tests, not by assertion:
+Day 2, 30 December 2026, verified by running the tests, not by assertion:
 
 | Component | State | Proof |
 |---|---|---|
-| Rust core types | Built | 7 unit tests pass |
+| Rust core types, genesis and validator set | Built | 15 unit tests pass, including genesis validation, proposer rotation and block-link checks |
 | Snowman-style consensus state machine | Built | 7 unit tests pass, including finalisation, preference switching and confidence reset |
-| Rust node CLI | Built | `init` writes a 5-validator genesis, `status`, `run --dev`; 3 unit tests pass |
-| Move framework modules | Written, not yet compiled | `coin`, `account`, `agent_account`, `identity`; first compile is the Day 3 Move VM spike |
-| TypeScript SDK | Built | 12 tests pass against mocked RPC |
+| Rust node CLI and single-node block production | Built | `init` writes a 5-validator genesis, `status`, `run --dev --blocks N` produces linked blocks in memory with rotating proposers; 7 unit tests pass. In-memory only, no persistence, networking or finality yet |
+| Move framework modules | Written, not yet compiled | `coin`, `account`, `agent_account`, `identity`, `validator_set`; first compile is the Day 3 Move VM spike |
+| TypeScript SDK | Built | 17 tests pass against mocked RPC, including validator-set and block queries (no public RPC yet) |
 | Validator operations | Documented | Local network plan, runbook, health check |
 
 Not built yet, and not claimed: networking between validators, Move VM integration, persistent storage, public RPC, public testnet, staking, bridge. Each has a dated milestone below.
@@ -117,6 +117,7 @@ cargo test --workspace
 # Node CLI
 cargo run -p layers-node -- init --out genesis.json
 cargo run -p layers-node -- status
+cargo run -p layers-node -- run --dev --blocks 3   # single node, in memory
 
 # TypeScript SDK
 cd sdk && node --test

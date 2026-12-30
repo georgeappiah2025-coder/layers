@@ -12,6 +12,9 @@ dependencies = [
 [[package]]
 name = "layers-node"
 version = "0.1.0"
+dependencies = [
+ "layers-types",
+]
 
 [[package]]
 name = "layers-types"

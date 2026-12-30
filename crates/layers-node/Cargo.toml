@@ -10,3 +10,4 @@ name = "layers-node"
 path = "src/main.rs"
 
 [dependencies]
+layers-types = { path = "../layers-types" }
