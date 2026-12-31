@@ -38,3 +38,5 @@ Verified: `cargo test --workspace` 41 Rust tests pass, SDK 24 pass, `aptos move 
 Tomorrow (Day 4): transaction pool, ed25519 signatures with domain-separated canonical encoding and strict verification, sequence numbers, pool admission counters; plus agent_account tests and SDK abort-code u64 fix from research.
 
 Sui switch investigation (Kwame directed, 31 Dec evening): licence clean Apache-2.0, module rewrite 3-4.5 days gross (~2 net), Sui coin+vault prototype compiles with 3/3 tests. Recommendation: switch before Day 4. Full record in docs/SUI-SWITCH-INVESTIGATION.md, prototype in spikes/sui-move/. Awaiting Kwame's decision; no switch executed yet.
+
+Decision (Kwame, 31 Dec evening): switch to Sui Move now. Daily schedule updated: Day 4 is switch day, no new Aptos-dialect code, identity owned-registry default, VM embedding via pinned move-vm-runtime.

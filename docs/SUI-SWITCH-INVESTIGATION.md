@@ -2,7 +2,7 @@
 
 Date: 31 December 2026 (Day 3 of 30), at Kwame's direction to investigate
 switching now rather than before public testnet.
-Status: investigation complete; recommendation below; switch not yet executed.
+Status: approved by Kwame on 31 December 2026. Day 4 (1 January 2027) is switch day.
 Scope: testnet prototype only, `layers-testnet-1`, `tLAY` no value, no
 mainnet, no token sale, not audited. This is source-based diligence, not
 legal advice.
