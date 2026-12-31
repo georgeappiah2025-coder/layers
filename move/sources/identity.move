@@ -167,9 +167,8 @@ module layers::identity {
         vector::borrow(&registry.records, index).version
     }
 
-    #[test]
-    fun test_grant_and_revoke() acquires IdentityRegistry {
-        let alice = std::unit_test::create_signer_for_testing(@0xA11CE);
+    #[test(alice = @0xA11CE)]
+    fun test_grant_and_revoke(alice: signer) acquires IdentityRegistry {
         create_registry(&alice);
         let commitment = vector[
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
@@ -184,9 +183,8 @@ module layers::identity {
         assert!(version_of(@0xA11CE, b"layers:income_band:v1") == 2, 103);
     }
 
-    #[test]
-    fun test_expiry() acquires IdentityRegistry {
-        let alice = std::unit_test::create_signer_for_testing(@0xA11CE);
+    #[test(alice = @0xA11CE)]
+    fun test_expiry(alice: signer) acquires IdentityRegistry {
         create_registry(&alice);
         let commitment = vector[
             9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,

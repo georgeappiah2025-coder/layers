@@ -7,6 +7,8 @@ import {
   isValidAddress,
   isValidHash,
   formatTLAY,
+  validateEntryFunctionId,
+  formatEntryFunctionId,
 } from "../src/index.js";
 
 const RPC_URL = "http://127.0.0.1:8080/rpc";
@@ -237,4 +239,143 @@ test("block() rejects an invalid height argument before any network call", async
     await assert.rejects(() => client.block(height), LayersRpcError);
   }
   assert.equal(calls.length, 0); // rejected before any network call
+});
+
+// Day 3: Move entry-function ids and the provisional, unsigned moveCall.
+// No signing (Day 4), no VM in the node (Day 9), no public RPC (Day 12):
+// mocked fetch only, and moveCall does not submit a real transaction.
+const ENTRY_FUNCTION = `${ADDRESS}::coin::transfer`;
+
+test("validateEntryFunctionId accepts string and object forms and normalizes", () => {
+  assert.deepEqual(validateEntryFunctionId(`${"0x" + "AB".repeat(32)}::coin::transfer`), {
+    address: ADDRESS,
+    module: "coin",
+    function: "transfer",
+  });
+  assert.deepEqual(
+    validateEntryFunctionId({ address: "0x" + "AB".repeat(32), module: "_agent_account2", function: "spend" }),
+    { address: ADDRESS, module: "_agent_account2", function: "spend" },
+  );
+});
+
+test("validateEntryFunctionId rejects bad addresses and identifiers", () => {
+  const bad = [
+    "0x1234::coin::transfer", // short address
+    `${ADDRESS}::9coin::transfer`, // identifier starting with a digit
+    `${ADDRESS}::coin::transfer-now`, // hyphen in identifier
+    `${ADDRESS}::::transfer`, // empty module
+    `${ADDRESS}::coin::`, // empty function
+    `${ADDRESS}::coin`, // missing function
+    `${ADDRESS}::coin::transfer::extra`, // extra segment
+    { address: ADDRESS, module: "coin", function: "transfer now" },
+    { address: ADDRESS, module: "", function: "transfer" },
+    { module: "coin", function: "transfer" }, // missing address
+    null,
+    42,
+  ];
+  for (const entryFunction of bad) {
+    assert.throws(() => validateEntryFunctionId(entryFunction), LayersRpcError);
+  }
+});
+
+test("formatEntryFunctionId formats as 0x<64 hex>::module::function", () => {
+  assert.equal(
+    formatEntryFunctionId({ address: "0x" + "AB".repeat(32), module: "coin", function: "transfer" }),
+    ENTRY_FUNCTION,
+  );
+  assert.equal(formatEntryFunctionId(ENTRY_FUNCTION), ENTRY_FUNCTION);
+  assert.throws(() => formatEntryFunctionId("coin::transfer"), LayersRpcError);
+});
+
+test("moveCall sends a structured params object and returns the validated result", async () => {
+  const { fetchImpl, calls } = mockFetch({ success: true, gasUsed: 42 });
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  const result = await client.moveCall({
+    sender: "0x" + "AB".repeat(32),
+    entryFunction: { address: ADDRESS, module: "coin", function: "transfer" },
+    args: [ADDRESS, "100000000"],
+    maxGasUnits: 1000,
+  });
+  assert.deepEqual(result, { success: true, gasUsed: 42, abortCode: null });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].request.method, "layers_moveCall");
+  assert.deepEqual(calls[0].request.params, {
+    sender: ADDRESS,
+    entryFunction: ENTRY_FUNCTION,
+    args: [ADDRESS, "100000000"],
+    maxGasUnits: 1000,
+  });
+
+  // Inline { address, module, function }, default args, failure with abort code.
+  const failing = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ success: false, gasUsed: 7, abortCode: 3 }).fetchImpl,
+  });
+  assert.deepEqual(
+    await failing.moveCall({ sender: ADDRESS, address: ADDRESS, module: "coin", function: "transfer", maxGasUnits: 10 }),
+    { success: false, gasUsed: 7, abortCode: 3 },
+  );
+});
+
+test("moveCall rejects invalid inputs before any network call", async () => {
+  const { fetchImpl, calls } = mockFetch({ success: true, gasUsed: 1 });
+  const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl });
+  const valid = { sender: ADDRESS, entryFunction: ENTRY_FUNCTION, maxGasUnits: 100 };
+  for (const input of [
+    { ...valid, sender: "0x1234" },
+    { ...valid, entryFunction: `${ADDRESS}::coin::9bad` },
+    { ...valid, args: "not-an-array" },
+    { ...valid, maxGasUnits: 0 },
+    { ...valid, maxGasUnits: -5 },
+    { ...valid, maxGasUnits: 1.5 },
+    { ...valid, maxGasUnits: "100" },
+    { sender: ADDRESS, entryFunction: ENTRY_FUNCTION }, // missing maxGasUnits
+    undefined,
+  ]) {
+    await assert.rejects(() => client.moveCall(input), LayersRpcError);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("moveCall rejects malformed responses", async () => {
+  const input = { sender: ADDRESS, entryFunction: ENTRY_FUNCTION, maxGasUnits: 100 };
+  for (const result of [
+    "ok",
+    null,
+    { gasUsed: 1 }, // missing success
+    { success: "true", gasUsed: 1 },
+    { success: true }, // missing gasUsed
+    { success: true, gasUsed: -1 },
+    { success: true, gasUsed: 1.5 },
+    { success: true, gasUsed: "42" },
+    { success: true, gasUsed: 1, abortCode: 3 }, // abortCode on success
+    { success: true, gasUsed: 1, abortCode: null }, // abortCode present on success
+    { success: false, gasUsed: 1 }, // abortCode missing on failure
+    { success: false, gasUsed: 1, abortCode: -1 },
+    { success: false, gasUsed: 1, abortCode: "3" },
+  ]) {
+    const client = new LayersClient({ rpcUrl: RPC_URL, fetchImpl: mockFetch(result).fetchImpl });
+    await assert.rejects(() => client.moveCall(input), LayersRpcError);
+  }
+  // Failure with abortCode null (unknown code) is well-formed.
+  const unknown = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ success: false, gasUsed: 100, abortCode: null }).fetchImpl,
+  });
+  assert.deepEqual(await unknown.moveCall(input), { success: false, gasUsed: 100, abortCode: null });
+});
+
+test("moveCall rejects gasUsed above maxGasUnits, accepts gasUsed equal to it", async () => {
+  const input = { sender: ADDRESS, entryFunction: ENTRY_FUNCTION, maxGasUnits: 100 };
+  const over = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ success: true, gasUsed: 101 }).fetchImpl,
+  });
+  await assert.rejects(() => over.moveCall(input), LayersRpcError);
+
+  const atCap = new LayersClient({
+    rpcUrl: RPC_URL,
+    fetchImpl: mockFetch({ success: true, gasUsed: 100 }).fetchImpl,
+  });
+  assert.deepEqual(await atCap.moveCall(input), { success: true, gasUsed: 100, abortCode: null });
 });

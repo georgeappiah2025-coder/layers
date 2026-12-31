@@ -11,6 +11,10 @@
 use std::fmt;
 use std::str::FromStr;
 
+pub mod execution;
+
+pub use execution::{EntryFunctionId, ExecutionOutcome, ExecutionRequest};
+
 /// Length in bytes of an [`Address`] and a [`Hash`].
 pub const ADDRESS_LEN: usize = 32;
 /// Length in bytes of a [`Hash`].

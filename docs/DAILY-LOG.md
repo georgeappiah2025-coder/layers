@@ -24,3 +24,15 @@ Genesis config, validator set and single-node block production.
 - Tests/Security/Docs: full workspace run verified (29 Rust tests, 17 SDK tests), no legacy naming, no secret fields; README moved to Day 2.
 
 Tomorrow (Day 3): Move VM integration spike, aptos-move crates vs sui-move, decision recorded, first Move compile.
+
+## Day 3 — 31 Dec 2026
+Move VM integration spike: decision recorded, first Move compile.
+
+- Rust Core: execution boundary in `layers-types` — `EntryFunctionId` with Move identifier validation and Display/parse round-trip, `ExecutionRequest` with provisional arg and gas bounds, `ExecutionOutcome` enforcing gas and abort-code invariants. 22 types tests + 7 consensus tests pass.
+- Move: Aptos CLI 9.7.0 installed from the official release zip with SHA-256 verified against the published digest; no account or keys created. All 5 modules compile (`--fail-on-warning`) and 9 unit tests pass after pinning MoveStdlib to the `aptos-cli-v9.7.0` tag, inlining reference-returning helpers in `agent_account`, and rewriting tests to Move 2 signer injection. `agent_account` still has zero tests. Plain `aptos move compile` on a fresh machine does the full aptos-core git fetch for the stdlib, which is slow; that is recorded in `move/README.md`.
+- Node/DevOps: `layers-node vm` reports VM status honestly (aptos-move backend, pinned git dependency, not embedded, execution disabled, Day 9 milestone) with validation that execution cannot be enabled before embedding; `node/VM-INTEGRATION.md` plans the Day 9 pin. 12 node tests pass.
+- SDK/Explorer: entry-function identifier validation/formatting and provisional unsigned `moveCall` against mocked RPC with strict response validation. 24/24 SDK tests pass.
+- Tests/Security/Docs: `docs/MOVE-VM-SPIKE.md` decision record. Neither Aptos nor Sui publishes Move VM crates to crates.io, so embedding is a pinned git dependency either way; Aptos wins on dialect fit and tooling, Sui would force an object-model rewrite. Critical finding: aptos-core is not Apache-2.0 today — its Innovation-Enabling Source Code License restricts launching another blockchain from the code, converting to Apache-2.0 four years after upload. Legal gate before any public testnet or fundraising claim: commercial licence, Apache-2.0-converted revision, or switch to Sui (Apache-2.0). Research by all five lanes in `docs/RESEARCH-LOG.md`, each with one improvement for Day 4.
+
+Verified: `cargo test --workspace` 41 Rust tests pass, SDK 24 pass, `aptos move test` 9 pass, no legacy naming, no secrets.
+Tomorrow (Day 4): transaction pool, ed25519 signatures with domain-separated canonical encoding and strict verification, sequence numbers, pool admission counters; plus agent_account tests and SDK abort-code u64 fix from research.

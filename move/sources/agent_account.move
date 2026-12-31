@@ -68,24 +68,21 @@ module layers::agent_account {
         });
     }
 
-    fun borrow(owner_addr: address): &AgentAccount acquires AgentAccount {
-        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
-        borrow_global<AgentAccount>(owner_addr)
-    }
-
-    fun borrow_mut(owner_addr: address): &mut AgentAccount acquires AgentAccount {
-        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
-        borrow_global_mut<AgentAccount>(owner_addr)
-    }
+    // Note: borrows of the AgentAccount resource are inlined at each
+    // call site. Move forbids returning a reference into global
+    // storage from a helper function (it is not based on a
+    // parameter), which the first compile on Day 3 confirmed.
 
     public fun vault_balance(owner_addr: address): u64 acquires AgentAccount {
-        coin::value(&borrow(owner_addr).vault)
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        coin::value(&borrow_global<AgentAccount>(owner_addr).vault)
     }
 
     public fun remaining_today(owner_addr: address, now_secs: u64): u64
         acquires AgentAccount
     {
-        let acc = borrow(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global<AgentAccount>(owner_addr);
         if (now_secs >= acc.window_start_secs + DAY_SECONDS) {
             return acc.daily_limit
         };
@@ -98,7 +95,8 @@ module layers::agent_account {
         assert!(amount > 0, E_ZERO_AMOUNT);
         let owner_addr = signer::address_of(owner);
         let funds = coin::withdraw(owner, amount);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         coin::merge(&mut acc.vault, funds);
     }
@@ -109,7 +107,8 @@ module layers::agent_account {
     {
         assert!(amount > 0, E_ZERO_AMOUNT);
         let owner_addr = signer::address_of(owner);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         assert!(coin::value(&acc.vault) >= amount, E_INSUFFICIENT_VAULT);
         let funds = coin::extract(&mut acc.vault, amount);
@@ -120,7 +119,8 @@ module layers::agent_account {
         acquires AgentAccount
     {
         let owner_addr = signer::address_of(owner);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         acc.paused = paused;
     }
@@ -133,7 +133,8 @@ module layers::agent_account {
         assert!(per_tx_limit > 0, E_BAD_LIMITS);
         assert!(daily_limit >= per_tx_limit, E_BAD_LIMITS);
         let owner_addr = signer::address_of(owner);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         acc.per_tx_limit = per_tx_limit;
         acc.daily_limit = daily_limit;
@@ -144,7 +145,8 @@ module layers::agent_account {
     {
         let owner_addr = signer::address_of(owner);
         assert!(agent != owner_addr, E_AGENT_IS_OWNER);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         acc.agent = agent;
     }
@@ -153,7 +155,8 @@ module layers::agent_account {
         acquires AgentAccount
     {
         let owner_addr = signer::address_of(owner);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         if (!vector::contains(&acc.allowlist, &recipient)) {
             vector::push_back(&mut acc.allowlist, recipient);
@@ -164,7 +167,8 @@ module layers::agent_account {
         acquires AgentAccount
     {
         let owner_addr = signer::address_of(owner);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(acc.owner == owner_addr, E_NOT_OWNER);
         let (found, index) = vector::index_of(&acc.allowlist, &recipient);
         if (found) {
@@ -184,7 +188,8 @@ module layers::agent_account {
         now_secs: u64,
     ) acquires AgentAccount {
         assert!(amount > 0, E_ZERO_AMOUNT);
-        let acc = borrow_mut(owner_addr);
+        assert!(exists<AgentAccount>(owner_addr), E_AGENT_ACCOUNT_NOT_FOUND);
+        let acc = borrow_global_mut<AgentAccount>(owner_addr);
         assert!(signer::address_of(agent) == acc.agent, E_NOT_AGENT);
         assert!(!acc.paused, E_PAUSED);
         assert!(amount <= acc.per_tx_limit, E_OVER_PER_TX_LIMIT);

@@ -5,13 +5,27 @@ authors = ["Layers contributors"]
 
 # Reference dialect: Aptos-style Move, while the Day 3 VM spike decides
 # between aptos-move crates and sui-move for the Rust node.
-# No external dependencies yet on purpose: these modules use only the
-# Move standard library so the spike can compile them either way.
+# The modules use only the Move standard library (std::signer,
+# std::vector, std::unit_test in tests), but the Aptos toolchain does
+# not bundle it: without this dependency `std` is unbound and nothing
+# compiles (verified Day 3, 31 Dec 2026).
+# Pinned to the aptos-cli-v9.7.0 tag matching the Aptos CLI 9.7.0 used
+# for the first compile; never a floating branch.
+# Licence note: aptos-core is under the Aptos Foundation
+# "Innovation-Enabling Source Code License", not Apache-2.0. It
+# restricts use for creating/deploying a blockchain outside personal,
+# non-production, non-commercial environments. This dependency is for
+# compiling/testing the testnet prototype only; whether Layers can
+# ship a VM/stdlib derived from aptos-core is a Day 3 spike decision
+# that needs legal review before any public testnet.
+[dependencies]
+MoveStdlib = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/move-stdlib", rev = "aptos-cli-v9.7.0" }
 
 [addresses]
 # PLACEHOLDER: framework address for the testnet prototype.
 # Must be replaced/confirmed at genesis before any public testnet.
 layers = "0x1"
 
-[dev-addresses]
-layers = "0x1"
+# No [dev-addresses]: a dev assignment of layers = 0x1 conflicts with
+# std = 0x1 from MoveStdlib and makes `aptos move test` refuse to
+# resolve the package (verified Day 3). Tests use @layers symbolically.

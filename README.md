@@ -10,7 +10,7 @@ Layers is a sovereign Layer 1 blockchain being built in the open over 30 days, w
 
 On top of that base, Layers ships two framework modules most chains leave to applications: **agent accounts** with on-chain spending rules, and **consent-based financial identity**. The first users are builders of payments and AI-agent products in Africa, where mobile money proved the demand and the next step is programmable, cross-border, agent-ready money.
 
-> **Status: Day 2 of 30.** Testnet prototype. No mainnet, no token sale, no real funds, not audited. Everything below separates what is built and tested today from what is on the roadmap, because this repository is the product record we will raise funding on.
+> **Status: Day 3 of 30.** Testnet prototype. No mainnet, no token sale, no real funds, not audited. Everything below separates what is built and tested today from what is on the roadmap, because this repository is the product record we will raise funding on.
 
 ## The problem
 
@@ -63,15 +63,15 @@ flowchart TD
 
 ## What is built today
 
-Day 2, 30 December 2026, verified by running the tests, not by assertion:
+Day 3, 31 December 2026, verified by running the tests, not by assertion:
 
 | Component | State | Proof |
 |---|---|---|
-| Rust core types, genesis and validator set | Built | 15 unit tests pass, including genesis validation, proposer rotation and block-link checks |
+| Rust core types, genesis, validator set and execution boundary | Built | 22 unit tests pass, including genesis validation, proposer rotation, block-link checks and Move entry-function request/outcome invariants |
 | Snowman-style consensus state machine | Built | 7 unit tests pass, including finalisation, preference switching and confidence reset |
-| Rust node CLI and single-node block production | Built | `init` writes a 5-validator genesis, `status`, `run --dev --blocks N` produces linked blocks in memory with rotating proposers; 7 unit tests pass. In-memory only, no persistence, networking or finality yet |
-| Move framework modules | Written, not yet compiled | `coin`, `account`, `agent_account`, `identity`, `validator_set`; first compile is the Day 3 Move VM spike |
-| TypeScript SDK | Built | 17 tests pass against mocked RPC, including validator-set and block queries (no public RPC yet) |
+| Rust node CLI and single-node block production | Built | `init`, `status`, `run --dev --blocks N` linked blocks in memory, `vm` reports Move VM status honestly (not embedded, execution disabled); 12 unit tests pass. In-memory only, no persistence, networking or finality yet |
+| Move framework modules | Compiled and tested | All 5 modules compile with Aptos CLI 9.7.0 (`--fail-on-warning`), 9 unit tests pass; `agent_account` has no tests yet. VM not embedded in the node until Day 9 |
+| TypeScript SDK | Built | 24 tests pass against mocked RPC, including validator-set, block and provisional unsigned Move entry-function calls (no public RPC yet) |
 | Validator operations | Documented | Local network plan, runbook, health check |
 
 Not built yet, and not claimed: networking between validators, Move VM integration, persistent storage, public RPC, public testnet, staking, bridge. Each has a dated milestone below.
@@ -123,7 +123,7 @@ cargo run -p layers-node -- run --dev --blocks 3   # single node, in memory
 cd sdk && node --test
 ```
 
-Move modules live in `move/sources/`. They are written against Aptos-style Move as the reference dialect while the Move VM integration is spiked on Day 3; they do not compile yet and the README in `move/` says so plainly.
+Move modules live in `move/sources/` and compile and test with Aptos CLI 9.7.0 (`aptos move test`, 9 tests). The Day 3 spike decision is recorded in [`docs/MOVE-VM-SPIKE.md`](docs/MOVE-VM-SPIKE.md): Aptos Move on technical grounds (global-storage dialect fit, working tooling, no Move VM crates on crates.io for either Aptos or Sui, so embedding means a pinned git dependency), with a hard legal gate — aptos-core's current licence restricts launching another blockchain from its code, so a commercial licence, an Apache-2.0-converted revision, or switching to Sui must be settled before any public testnet. The VM is not embedded in the Rust node yet; that is Day 9.
 
 ## Testnet parameters
 

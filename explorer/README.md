@@ -30,7 +30,9 @@ nothing here is deployed.
    (success / Move abort code), gas used in tLAY, payload type (entry
    function call, module publish, script), module and function called,
    arguments rendered readably, events emitted, resources created or
-   modified.
+   modified. Entry functions are displayed in canonical
+   `0x<64 hex>::module::function` form, matching the SDK's
+   `formatEntryFunctionId`.
 4. **Account** (`/account/:address`) — 32-byte Move address, tLAY balance,
    sequence number, published modules, resources held (type and fields,
    e.g. coin store, agent account limits, identity records), recent

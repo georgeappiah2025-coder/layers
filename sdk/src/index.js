@@ -1,4 +1,4 @@
-// Layers SDK — Day 2
+// Layers SDK — Day 3
 // Dependency-free JSON-RPC client for the Layers testnet.
 // No public RPC exists yet: methods target the planned RPC surface
 // (Day 12) and are exercised against mocked fetch in tests, not live.
@@ -53,6 +53,52 @@ export function assertHash(hash) {
     );
   }
   return hash.toLowerCase();
+}
+
+// Move identifiers (module and function names): a letter or underscore,
+// then letters, digits or underscores. Non-empty.
+const MOVE_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function assertMoveIdentifier(value, field) {
+  if (typeof value !== "string" || !MOVE_IDENTIFIER_RE.test(value)) {
+    throw new LayersRpcError(
+      `Invalid Move ${field} identifier: expected [A-Za-z_][A-Za-z0-9_]*, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
+// Validate a Move entry function, given either as a string
+// "0x<64 hex>::module::function" or as { address, module, function }.
+// Returns the normalized { address, module, function } (address lowercased).
+export function validateEntryFunctionId(entryFunction) {
+  let parts;
+  if (typeof entryFunction === "string") {
+    parts = entryFunction.split("::");
+    if (parts.length !== 3) {
+      throw new LayersRpcError(
+        `Invalid entry function id: expected 0x<64 hex>::module::function, got ${JSON.stringify(entryFunction)}`,
+      );
+    }
+    parts = { address: parts[0], module: parts[1], function: parts[2] };
+  } else if (entryFunction && typeof entryFunction === "object" && !Array.isArray(entryFunction)) {
+    parts = entryFunction;
+  } else {
+    throw new LayersRpcError(
+      `Invalid entry function id: expected string or { address, module, function }, got ${JSON.stringify(entryFunction)}`,
+    );
+  }
+  return {
+    address: assertAddress(parts.address),
+    module: assertMoveIdentifier(parts.module, "module"),
+    function: assertMoveIdentifier(parts.function, "function"),
+  };
+}
+
+// Canonical display/wire form: "0x<64 hex>::module::function".
+export function formatEntryFunctionId(entryFunction) {
+  const { address, module, function: fn } = validateEntryFunctionId(entryFunction);
+  return `${address}::${module}::${fn}`;
 }
 
 // Parse an unsigned integer returned as a JSON number or a decimal string
@@ -238,6 +284,81 @@ export class LayersClient {
       proposer: assertAddress(result.proposer),
       timestamp: parseU64(result.timestamp, "block.timestamp"),
       txCount: Number(txCount),
+    };
+  }
+
+  // Provisional, UNSIGNED Move entry-function call (Day 3 spike).
+  // There is no signing yet (Day 4), no Move VM embedded in the node yet
+  // (Day 9) and no public RPC yet (Day 12), so this does NOT submit a real
+  // transaction and must not be presented as doing so. It pins down the
+  // client-side validation and response shape mirroring the Rust execution
+  // boundary, against the provisional RPC method name "layers_moveCall".
+  //
+  // entryFunction: "0x<64 hex>::module::function", or
+  // { address, module, function } (either as entryFunction or inline).
+  // args: array of JSON values, passed through unencoded for now; the
+  // Move argument encoding is not defined yet.
+  // Returns { success, gasUsed, abortCode } with abortCode null on success.
+  async moveCall({ sender, entryFunction, address, module, function: fn, args = [], maxGasUnits } = {}) {
+    const normalizedSender = assertAddress(sender);
+    const normalizedEntryFunction = formatEntryFunctionId(
+      entryFunction ?? { address, module, function: fn },
+    );
+    if (!Array.isArray(args)) {
+      throw new LayersRpcError(`Invalid moveCall args: expected array, got ${JSON.stringify(args)}`);
+    }
+    if (!Number.isSafeInteger(maxGasUnits) || maxGasUnits <= 0) {
+      throw new LayersRpcError(
+        `Invalid maxGasUnits: expected positive safe integer, got ${JSON.stringify(maxGasUnits)}`,
+      );
+    }
+
+    const result = await this.rpc("layers_moveCall", {
+      sender: normalizedSender,
+      entryFunction: normalizedEntryFunction,
+      args,
+      maxGasUnits,
+    });
+
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+      throw new LayersRpcError(`Malformed moveCall result: expected object, got ${JSON.stringify(result)}`);
+    }
+    if (typeof result.success !== "boolean") {
+      throw new LayersRpcError(
+        `Malformed moveCall result.success: expected boolean, got ${JSON.stringify(result.success)}`,
+      );
+    }
+    if (!Number.isSafeInteger(result.gasUsed) || result.gasUsed < 0) {
+      throw new LayersRpcError(
+        `Malformed moveCall result.gasUsed: expected non-negative integer, got ${JSON.stringify(result.gasUsed)}`,
+      );
+    }
+    if (result.gasUsed > maxGasUnits) {
+      throw new LayersRpcError(
+        `Malformed moveCall result.gasUsed: ${result.gasUsed} exceeds maxGasUnits ${maxGasUnits}`,
+      );
+    }
+    // Wire shape: abortCode (integer or null) is present only on failure.
+    const hasAbortCode = Object.prototype.hasOwnProperty.call(result, "abortCode");
+    if (result.success && hasAbortCode) {
+      throw new LayersRpcError("Malformed moveCall result: abortCode present on success");
+    }
+    if (!result.success && !hasAbortCode) {
+      throw new LayersRpcError("Malformed moveCall result: abortCode missing on failure");
+    }
+    if (
+      hasAbortCode &&
+      result.abortCode !== null &&
+      (!Number.isSafeInteger(result.abortCode) || result.abortCode < 0)
+    ) {
+      throw new LayersRpcError(
+        `Malformed moveCall result.abortCode: expected non-negative integer or null, got ${JSON.stringify(result.abortCode)}`,
+      );
+    }
+    return {
+      success: result.success,
+      gasUsed: result.gasUsed,
+      abortCode: result.success ? null : result.abortCode,
     };
   }
 }

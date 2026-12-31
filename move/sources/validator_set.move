@@ -157,9 +157,10 @@ module layers::validator_set {
         vector::borrow(&set.validators, height % count).addr
     }
 
-    #[test]
-    fun test_initialize_add_five_and_proposer_rotation() acquires ValidatorSet {
-        let framework = std::unit_test::create_signer_for_testing(@layers);
+    #[test(framework = @layers)]
+    fun test_initialize_add_five_and_proposer_rotation(
+        framework: signer,
+    ) acquires ValidatorSet {
 
         initialize(&framework);
         // Genesis template shape: 5 validators, weight 20 each.
@@ -184,28 +185,31 @@ module layers::validator_set {
         assert!(proposer_for_height(7) == @0x1003, 110);
     }
 
-    #[test]
+    #[test(framework = @layers)]
     #[expected_failure(abort_code = E_DUPLICATE_VALIDATOR)]
-    fun test_duplicate_validator_rejected() acquires ValidatorSet {
-        let framework = std::unit_test::create_signer_for_testing(@layers);
+    fun test_duplicate_validator_rejected(
+        framework: signer,
+    ) acquires ValidatorSet {
         initialize(&framework);
         add_validator(&framework, @0x1001, 20);
         add_validator(&framework, @0x1001, 20);
     }
 
-    #[test]
+    #[test(framework = @layers)]
     #[expected_failure(abort_code = E_ZERO_VOTING_POWER)]
-    fun test_zero_voting_power_rejected() acquires ValidatorSet {
-        let framework = std::unit_test::create_signer_for_testing(@layers);
+    fun test_zero_voting_power_rejected(
+        framework: signer,
+    ) acquires ValidatorSet {
         initialize(&framework);
         add_validator(&framework, @0x1001, 0);
     }
 
-    #[test]
+    #[test(framework = @layers, alice = @0xA11CE)]
     #[expected_failure(abort_code = E_NOT_FRAMEWORK)]
-    fun test_non_framework_cannot_add_validator() acquires ValidatorSet {
-        let framework = std::unit_test::create_signer_for_testing(@layers);
-        let alice = std::unit_test::create_signer_for_testing(@0xA11CE);
+    fun test_non_framework_cannot_add_validator(
+        framework: signer,
+        alice: signer,
+    ) acquires ValidatorSet {
         initialize(&framework);
         add_validator(&alice, @0x1001, 20);
     }

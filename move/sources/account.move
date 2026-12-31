@@ -76,9 +76,8 @@ module layers::account {
             new_authentication_key;
     }
 
-    #[test]
-    fun test_create_and_increment() acquires Account {
-        let alice = std::unit_test::create_signer_for_testing(@0xA11CE);
+    #[test(alice = @0xA11CE)]
+    fun test_create_and_increment(alice: signer) acquires Account {
         let key = vector[
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,

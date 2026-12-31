@@ -6,6 +6,7 @@
 //! for a live chain.
 
 mod chain;
+mod vm;
 
 use std::env;
 use std::fs::OpenOptions;
@@ -86,12 +87,15 @@ fn print_usage() {
          \x20   layers-node init [--out <path>]\n\
          \x20   layers-node status\n\
          \x20   layers-node run --dev [--blocks N]\n\
+         \x20   layers-node vm\n\
          \n\
          init    Write genesis.json for {NETWORK} (refuses to overwrite)\n\
          status  Print network, version and testnet warning\n\
          run     Produce N empty blocks (default 3, max 1000) on a single\n\
          \x20       in-memory dev node; no peers, no consensus finality,\n\
-         \x20       no Move execution, nothing persisted"
+         \x20       no Move execution, nothing persisted\n\
+         vm      Print Move VM backend and execution status as JSON;\n\
+         \x20       execution is not enabled until Day 9"
     );
 }
 
@@ -272,12 +276,20 @@ fn cmd_run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_vm() -> ExitCode {
+    // Pure JSON on stdout so scripts can parse it; the testnet warning
+    // travels inside the JSON rather than around it.
+    print!("{}", vm::VmStatus::current().to_json());
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("init") => cmd_init(&args[1..]),
         Some("status") if args.len() == 1 => cmd_status(),
         Some("run") => cmd_run(&args[1..]),
+        Some("vm") if args.len() == 1 => cmd_vm(),
         Some("help" | "--help" | "-h") => {
             print_usage();
             ExitCode::SUCCESS

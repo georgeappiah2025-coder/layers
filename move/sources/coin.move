@@ -172,11 +172,12 @@ module layers::coin {
         info.total_supply = info.total_supply - value;
     }
 
-    #[test]
-    fun test_register_mint_transfer() acquires CoinInfo, CoinStore {
-        let framework = std::unit_test::create_signer_for_testing(@layers);
-        let alice = std::unit_test::create_signer_for_testing(@0xA11CE);
-        let bob = std::unit_test::create_signer_for_testing(@0xB0B);
+    #[test(framework = @layers, alice = @0xA11CE, bob = @0xB0B)]
+    fun test_register_mint_transfer(
+        framework: signer,
+        alice: signer,
+        bob: signer,
+    ) acquires CoinInfo, CoinStore {
 
         initialize(&framework);
         register(&alice);
@@ -190,11 +191,12 @@ module layers::coin {
         assert!(balance(@0xB0B) == 400, 103);
     }
 
-    #[test]
+    #[test(framework = @layers, alice = @0xA11CE)]
     #[expected_failure(abort_code = E_NOT_FRAMEWORK)]
-    fun test_non_framework_cannot_mint() acquires CoinInfo, CoinStore {
-        let framework = std::unit_test::create_signer_for_testing(@layers);
-        let alice = std::unit_test::create_signer_for_testing(@0xA11CE);
+    fun test_non_framework_cannot_mint(
+        framework: signer,
+        alice: signer,
+    ) acquires CoinInfo, CoinStore {
         initialize(&framework);
         register(&alice);
         mint(&alice, @0xA11CE, 1);
