@@ -1,0 +1,14 @@
+[package]
+name = "layers_spike"
+edition = "2024"
+
+# Spike only, not the Layers framework package. On the build VM the implicit
+# Sui framework git clone hangs through the proxy, so the prototype was built
+# against a locally extracted framework from the testnet-v1.86.1 tarball:
+#   Sui = { local = "../framework/sui-framework" }
+# On a normal network, remove the dependency block and let the Sui CLI
+# resolve the implicit framework dependency.
+[dependencies]
+
+[addresses]
+layers_spike = "0x0"

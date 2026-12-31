@@ -36,3 +36,5 @@ Move VM integration spike: decision recorded, first Move compile.
 
 Verified: `cargo test --workspace` 41 Rust tests pass, SDK 24 pass, `aptos move test` 9 pass, no legacy naming, no secrets.
 Tomorrow (Day 4): transaction pool, ed25519 signatures with domain-separated canonical encoding and strict verification, sequence numbers, pool admission counters; plus agent_account tests and SDK abort-code u64 fix from research.
+
+Sui switch investigation (Kwame directed, 31 Dec evening): licence clean Apache-2.0, module rewrite 3-4.5 days gross (~2 net), Sui coin+vault prototype compiles with 3/3 tests. Recommendation: switch before Day 4. Full record in docs/SUI-SWITCH-INVESTIGATION.md, prototype in spikes/sui-move/. Awaiting Kwame's decision; no switch executed yet.
