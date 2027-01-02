@@ -1,197 +1,175 @@
 /// Consent-based hashed identity records.
 ///
-/// A subject stores commitments (hashes) about themselves, for
-/// example a hash of a verified income band or a business
-/// registration reference. Rules:
+/// A subject stores commitments (hashes) about themselves, for example
+/// a hash of a verified income band or a business registration
+/// reference. Rules:
 /// - Only the subject can grant, replace, or revoke their records.
 ///   There is no admin who can write records about someone else.
-/// - No raw personal data on chain, ever. Only salted hashes.
-///   Never store an unsalted hash of low-entropy data (a phone
-///   number, a date of birth): it can be brute-forced.
-/// - Revocation marks a record invalid from then on. It does not
-///   erase chain history, and this module does not claim otherwise.
+/// - No raw personal data on chain, ever. Only salted hashes. Never
+///   store an unsalted hash of low-entropy data (a phone number, a
+///   date of birth): it can be brute-forced.
+/// - Revocation marks a record invalid from then on. It does not erase
+///   chain history, and this module does not claim otherwise.
 /// - Self-asserted is not verified, and a hash is not a ZK proof.
 ///   Verification and ZK are later, separate work.
-module layers::identity {
-    use std::signer;
-    use std::vector;
+///
+/// Object model decision (Day 4): the registry is an OWNED object,
+/// held by the subject, deliberately not shared. A shared registry
+/// would let third parties verify records on chain, but would make
+/// record types and grant/revoke timing publicly linkable to the
+/// subject. Owned protects privacy; the cost is that verification
+/// moves off-chain: the subject presents the registry (or a proof
+/// derived from it) to a verifier, who checks the commitment against
+/// data the subject reveals to them directly. For the same privacy
+/// reason this module emits no events: an event naming a record type
+/// would leak exactly what the owned model protects.
+///
+/// Subject-only is structural, not an address check: the registry has
+/// `key` but not `store`, so it cannot be transferred by a generic
+/// transaction, and every mutating function takes `&mut
+/// IdentityRegistry`, which only the owner can supply as an owned
+/// object input.
+///
+/// Records live in a VecMap keyed by record type, not a Table: VecMap
+/// is iterable, which revoke_all needs; Table is not.
+///
+/// Abort codes keep the numbering of the previous dialect where the
+/// rule survives; codes 1 and 2 (registry exists / not found) are
+/// retired because the owned object reference replaces lookup.
+module layers::identity;
 
-    const E_REGISTRY_EXISTS: u64 = 1;
-    const E_REGISTRY_NOT_FOUND: u64 = 2;
-    const E_RECORD_NOT_FOUND: u64 = 3;
-    const E_EMPTY_RECORD_TYPE: u64 = 4;
-    const E_EMPTY_COMMITMENT: u64 = 5;
-    const E_COMMITMENT_TOO_SHORT: u64 = 6;
+use sui::clock;
+use sui::vec_map::{Self, VecMap};
 
-    /// Commitments should be full hashes, e.g. 32-byte SHA-256.
-    const MIN_COMMITMENT_LENGTH: u64 = 32;
+/// No record of that type in the registry.
+const E_RECORD_NOT_FOUND: u64 = 3;
+/// Record type must not be empty.
+const E_EMPTY_RECORD_TYPE: u64 = 4;
+/// Commitment must not be empty.
+const E_EMPTY_COMMITMENT: u64 = 5;
+/// Commitment shorter than MIN_COMMITMENT_LENGTH.
+const E_COMMITMENT_TOO_SHORT: u64 = 6;
 
-    struct Record has store {
-        /// Namespaced type, e.g. b"layers:income_band:v1".
-        record_type: vector<u8>,
-        /// Salted hash commitment. Never raw personal data.
-        commitment: vector<u8>,
-        /// Unix seconds. 0 means no expiry.
-        expires_at_secs: u64,
-        /// Increments on every replace and revoke.
-        version: u64,
-        revoked: bool,
-    }
+/// Commitments should be full hashes, e.g. 32-byte SHA-256.
+const MIN_COMMITMENT_LENGTH: u64 = 32;
 
-    struct IdentityRegistry has key {
-        records: vector<Record>,
-    }
+public struct Record has store {
+    /// Salted hash commitment. Never raw personal data.
+    commitment: vector<u8>,
+    /// Expiry as Unix time in MILLISECONDS (chain clock unit).
+    /// 0 means no expiry. A record is valid while
+    /// clock timestamp_ms < expires_at_ms.
+    expires_at_ms: u64,
+    /// Increments on every replace and revoke.
+    version: u64,
+    revoked: bool,
+}
 
-    /// Subject creates their own registry. Nobody else can.
-    public entry fun create_registry(subject: &signer) {
-        let addr = signer::address_of(subject);
-        assert!(!exists<IdentityRegistry>(addr), E_REGISTRY_EXISTS);
-        move_to(subject, IdentityRegistry { records: vector::empty() });
-    }
+/// The subject's registry. Owned by the subject; see module doc for
+/// why it is not shared and not transferable.
+public struct IdentityRegistry has key {
+    id: UID,
+    /// The subject who created (and owns) this registry, recorded so
+    /// off-chain verifiers can bind the object to an identity.
+    subject: address,
+    /// Keyed by namespaced record type, e.g. b"layers:income_band:v1".
+    records: VecMap<vector<u8>, Record>,
+}
 
-    public fun has_registry(addr: address): bool {
-        exists<IdentityRegistry>(addr)
-    }
+/// Subject creates their own registry; it is transferred to the sender
+/// as an owned object. Nobody else can create one for them.
+public fun create_registry(ctx: &mut TxContext) {
+    transfer::transfer(
+        IdentityRegistry {
+            id: object::new(ctx),
+            subject: ctx.sender(),
+            records: vec_map::empty(),
+        },
+        ctx.sender(),
+    );
+}
 
-    fun find_index(
-        registry: &IdentityRegistry,
-        record_type: &vector<u8>,
-    ): (bool, u64) {
-        let i = 0;
-        let len = vector::length(&registry.records);
-        while (i < len) {
-            if (&vector::borrow(&registry.records, i).record_type == record_type) {
-                return (true, i)
-            };
-            i = i + 1;
-        };
-        (false, 0)
-    }
+public fun subject(registry: &IdentityRegistry): address {
+    registry.subject
+}
 
-    /// Grant or replace a record. Replacing bumps the version and
-    /// clears any previous revocation: consent is re-given.
-    public entry fun grant(
-        subject: &signer,
-        record_type: vector<u8>,
-        commitment: vector<u8>,
-        expires_at_secs: u64,
-    ) acquires IdentityRegistry {
-        assert!(!vector::is_empty(&record_type), E_EMPTY_RECORD_TYPE);
-        assert!(!vector::is_empty(&commitment), E_EMPTY_COMMITMENT);
-        assert!(
-            vector::length(&commitment) >= MIN_COMMITMENT_LENGTH,
-            E_COMMITMENT_TOO_SHORT,
-        );
-        let addr = signer::address_of(subject);
-        assert!(exists<IdentityRegistry>(addr), E_REGISTRY_NOT_FOUND);
-        let registry = borrow_global_mut<IdentityRegistry>(addr);
-        let (found, index) = find_index(registry, &record_type);
-        if (found) {
-            let record = vector::borrow_mut(&mut registry.records, index);
-            record.commitment = commitment;
-            record.expires_at_secs = expires_at_secs;
-            record.version = record.version + 1;
-            record.revoked = false;
-        } else {
-            vector::push_back(&mut registry.records, Record {
-                record_type,
-                commitment,
-                expires_at_secs,
-                version: 1,
-                revoked: false,
-            });
-        };
-    }
+public fun record_count(registry: &IdentityRegistry): u64 {
+    registry.records.length()
+}
 
-    /// Revoke one record. Valid checks fail from now on.
-    public entry fun revoke(
-        subject: &signer,
-        record_type: vector<u8>,
-    ) acquires IdentityRegistry {
-        let addr = signer::address_of(subject);
-        assert!(exists<IdentityRegistry>(addr), E_REGISTRY_NOT_FOUND);
-        let registry = borrow_global_mut<IdentityRegistry>(addr);
-        let (found, index) = find_index(registry, &record_type);
-        assert!(found, E_RECORD_NOT_FOUND);
-        let record = vector::borrow_mut(&mut registry.records, index);
-        record.revoked = true;
+public fun has_record(
+    registry: &IdentityRegistry,
+    record_type: vector<u8>,
+): bool {
+    registry.records.contains(&record_type)
+}
+
+/// Grant or replace a record. Replacing bumps the version and clears
+/// any previous revocation: consent is re-given. `expires_at_ms` is
+/// Unix milliseconds, 0 for no expiry.
+public fun grant(
+    registry: &mut IdentityRegistry,
+    record_type: vector<u8>,
+    commitment: vector<u8>,
+    expires_at_ms: u64,
+) {
+    assert!(!record_type.is_empty(), E_EMPTY_RECORD_TYPE);
+    assert!(!commitment.is_empty(), E_EMPTY_COMMITMENT);
+    assert!(commitment.length() >= MIN_COMMITMENT_LENGTH, E_COMMITMENT_TOO_SHORT);
+    if (registry.records.contains(&record_type)) {
+        let record = registry.records.get_mut(&record_type);
+        record.commitment = commitment;
+        record.expires_at_ms = expires_at_ms;
         record.version = record.version + 1;
-    }
+        record.revoked = false;
+    } else {
+        registry.records.insert(
+            record_type,
+            Record { commitment, expires_at_ms, version: 1, revoked: false },
+        );
+    };
+}
 
-    /// Revoke everything. Note: loops over all records, so gas grows
-    /// with record count; fine for this prototype, revisit if
-    /// registries grow large.
-    public entry fun revoke_all(subject: &signer) acquires IdentityRegistry {
-        let addr = signer::address_of(subject);
-        assert!(exists<IdentityRegistry>(addr), E_REGISTRY_NOT_FOUND);
-        let registry = borrow_global_mut<IdentityRegistry>(addr);
-        let i = 0;
-        let len = vector::length(&registry.records);
-        while (i < len) {
-            let record = vector::borrow_mut(&mut registry.records, i);
-            if (!record.revoked) {
-                record.revoked = true;
-                record.version = record.version + 1;
-            };
-            i = i + 1;
+/// Revoke one record. Validity checks fail from now on.
+public fun revoke(registry: &mut IdentityRegistry, record_type: vector<u8>) {
+    assert!(registry.records.contains(&record_type), E_RECORD_NOT_FOUND);
+    let record = registry.records.get_mut(&record_type);
+    record.revoked = true;
+    record.version = record.version + 1;
+}
+
+/// Revoke everything. Iterates the VecMap, so gas grows with record
+/// count; fine for this prototype, revisit if registries grow large.
+/// Already-revoked records keep their version.
+public fun revoke_all(registry: &mut IdentityRegistry) {
+    let mut i = 0;
+    let len = registry.records.length();
+    while (i < len) {
+        let (_, record) = registry.records.get_entry_by_idx_mut(i);
+        if (!record.revoked) {
+            record.revoked = true;
+            record.version = record.version + 1;
         };
-    }
+        i = i + 1;
+    };
+}
 
-    /// Is there a live record of this type for this subject?
-    /// `now_secs` must come from chain time in the node.
-    public fun is_valid(
-        subject: address,
-        record_type: vector<u8>,
-        now_secs: u64,
-    ): bool acquires IdentityRegistry {
-        if (!exists<IdentityRegistry>(subject)) { return false };
-        let registry = borrow_global<IdentityRegistry>(subject);
-        let (found, index) = find_index(registry, &record_type);
-        if (!found) { return false };
-        let record = vector::borrow(&registry.records, index);
-        if (record.revoked) { return false };
-        if (record.expires_at_secs != 0 && now_secs >= record.expires_at_secs) {
-            return false
-        };
-        true
-    }
+/// Is there a live record of this type? Chain time comes from the
+/// shared Clock, never the caller. Valid means: present, not revoked,
+/// and not expired (now_ms < expires_at_ms, or no expiry set).
+public fun is_valid(registry: &IdentityRegistry, record_type: vector<u8>): bool {
+    if (!registry.records.contains(&record_type)) { return false };
+    let record = registry.records.get(&record_type);
+    if (record.revoked) { return false };
+    if (record.expires_at_ms != 0) {
+        let now_ms = clock::borrow().timestamp_ms();
+        if (now_ms >= record.expires_at_ms) { return false };
+    };
+    true
+}
 
-    public fun version_of(
-        subject: address,
-        record_type: vector<u8>,
-    ): u64 acquires IdentityRegistry {
-        assert!(exists<IdentityRegistry>(subject), E_REGISTRY_NOT_FOUND);
-        let registry = borrow_global<IdentityRegistry>(subject);
-        let (found, index) = find_index(registry, &record_type);
-        assert!(found, E_RECORD_NOT_FOUND);
-        vector::borrow(&registry.records, index).version
-    }
-
-    #[test(alice = @0xA11CE)]
-    fun test_grant_and_revoke(alice: signer) acquires IdentityRegistry {
-        create_registry(&alice);
-        let commitment = vector[
-            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-            17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
-        ];
-        grant(&alice, b"layers:income_band:v1", commitment, 0);
-        assert!(is_valid(@0xA11CE, b"layers:income_band:v1", 1000), 100);
-        assert!(version_of(@0xA11CE, b"layers:income_band:v1") == 1, 101);
-
-        revoke(&alice, b"layers:income_band:v1");
-        assert!(!is_valid(@0xA11CE, b"layers:income_band:v1", 1000), 102);
-        assert!(version_of(@0xA11CE, b"layers:income_band:v1") == 2, 103);
-    }
-
-    #[test(alice = @0xA11CE)]
-    fun test_expiry(alice: signer) acquires IdentityRegistry {
-        create_registry(&alice);
-        let commitment = vector[
-            9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
-            9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
-        ];
-        grant(&alice, b"layers:business:v1", commitment, 2000);
-        assert!(is_valid(@0xA11CE, b"layers:business:v1", 1999), 100);
-        assert!(!is_valid(@0xA11CE, b"layers:business:v1", 2000), 101);
-    }
+/// Current version of a record. Aborts if there is no such record.
+public fun version_of(registry: &IdentityRegistry, record_type: vector<u8>): u64 {
+    assert!(registry.records.contains(&record_type), E_RECORD_NOT_FOUND);
+    registry.records.get(&record_type).version
 }

@@ -1,31 +1,27 @@
 [package]
-name = "LayersFramework"
-version = "0.1.0"
-authors = ["Layers contributors"]
+name = "layers"
+edition = "2024"
 
-# Reference dialect: Aptos-style Move, while the Day 3 VM spike decides
-# between aptos-move crates and sui-move for the Rust node.
-# The modules use only the Move standard library (std::signer,
-# std::vector, std::unit_test in tests), but the Aptos toolchain does
-# not bundle it: without this dependency `std` is unbound and nothing
-# compiles (verified Day 3, 31 Dec 2026).
-# Pinned to the aptos-cli-v9.7.0 tag matching the Aptos CLI 9.7.0 used
-# for the first compile; never a floating branch.
-# Licence note: aptos-core is under the Aptos Foundation
-# "Innovation-Enabling Source Code License", not Apache-2.0. It
-# restricts use for creating/deploying a blockchain outside personal,
-# non-production, non-commercial environments. This dependency is for
-# compiling/testing the testnet prototype only; whether Layers can
-# ship a VM/stdlib derived from aptos-core is a Day 3 spike decision
-# that needs legal review before any public testnet.
+# Sui Move framework package for Layers (layers-testnet-1, tLAY).
+# Testnet prototype only. No mainnet, no token sale, no real funds.
+#
+# LOCAL FRAMEWORK WORKAROUND (build VM only):
+# On the Layers build VM the Sui CLI's implicit Sui framework git clone
+# hangs through the proxy, so this package builds against a locally
+# extracted copy of the Sui framework (from the testnet-v1.86.1 release)
+# that lives outside this repo, as a sibling of the repo checkout:
+#   ~/workspace/layers-spike-sui/framework/sui-framework
+# The relative path below resolves from move/ to that location.
+# On a normal network, delete the [dependencies] entry entirely and let
+# the Sui CLI resolve its implicit framework dependency; no source
+# changes are needed. A fresh clone without that sibling directory will
+# not build until the entry is removed (or the framework is vendored),
+# which is why Move.lock is gitignored here: it would pin a local path.
 [dependencies]
-MoveStdlib = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/move-stdlib", rev = "aptos-cli-v9.7.0" }
+Sui = { local = "../../layers-spike-sui/framework/sui-framework" }
 
 [addresses]
-# PLACEHOLDER: framework address for the testnet prototype.
-# Must be replaced/confirmed at genesis before any public testnet.
-layers = "0x1"
-
-# No [dev-addresses]: a dev assignment of layers = 0x1 conflicts with
-# std = 0x1 from MoveStdlib and makes `aptos move test` refuse to
-# resolve the package (verified Day 3). Tests use @layers symbolically.
+# 0x0 is the standard Sui publish-time placeholder: the package address
+# is assigned when the package is published (genesis for Layers), it is
+# not a hardcoded framework account.
+layers = "0x0"

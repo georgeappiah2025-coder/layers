@@ -3,6 +3,15 @@ name = "layers-types"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Core types for Layers, an Avalanche-style Layer 1 in Rust with Move contracts (testnet prototype)"
+description = "Core types for Layers, an Avalanche-style Layer 1 in Rust with Sui Move contracts (testnet prototype)"
 
 [dependencies]
+# ed25519-dalek 3.0.0, licence BSD-3-Clause (checked on crates.io,
+# 2 Jan 2027). Production code in this crate only verifies signatures
+# (see src/signing.rs); signing exists only in #[cfg(test)] helpers, so
+# the node never holds keys. Default features (fast tables, zeroize)
+# are off: verification needs neither, and fewer features is a smaller
+# surface to audit before any public testnet. Pinned exactly so a
+# signature-validity change can never arrive through a silent update;
+# bump deliberately, with the licence re-checked.
+ed25519-dalek = { version = "=3.0.0", default-features = false }

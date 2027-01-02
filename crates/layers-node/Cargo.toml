@@ -3,7 +3,7 @@ name = "layers-node"
 version = "0.1.0"
 edition = "2021"
 description = "Layers testnet node binary and CLI (prototype)"
-license = "MIT OR Apache-2.0"
+license.workspace = true
 
 [[bin]]
 name = "layers-node"
@@ -11,3 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 layers-types = { path = "../layers-types" }
+
+[dev-dependencies]
+# Test-only signing keys for txpool admission tests. The node itself does
+# not sign anything; verification lives in layers-types.
+ed25519-dalek = { version = "=3.0.0", default-features = false }

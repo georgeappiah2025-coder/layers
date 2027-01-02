@@ -1,0 +1,6 @@
+# Sui Move build output
+build/
+# Pins the local-framework workaround path (see Move.toml); regenerate
+# locally, do not commit until the framework dependency is a normal
+# pinned git/implicit dependency.
+Move.lock

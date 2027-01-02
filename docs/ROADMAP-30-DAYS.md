@@ -1,10 +1,10 @@
 # Layers — 30-Day Roadmap
 
-Start: 29 Dec 2026 (Day 1). End: 28 Jan 2027 (Day 30). Rust node, Move contracts, Avalanche-style L1. One tested GitHub push per day.
+Start: 29 Dec 2026 (Day 1). End: 28 Jan 2027 (Day 30). Rust node, Sui Move contracts (switched Day 4, Apache-2.0 stack), Avalanche-style L1. One tested GitHub push per day.
 
 ## Agent lanes
 1. **Rust Core** — `crates/layers-types`, `crates/layers-consensus`: types, Snowman-style sampling, finality.
-2. **Move** — `move/`: coin, account, agent account, identity modules and Move tests.
+2. **Move** — `move/`: tlay, agent account, validator set, identity modules (Sui Move) and test_scenario tests.
 3. **Node / DevOps** — `crates/layers-node`, `node/`: node binary, local network, validator operations.
 4. **SDK / Explorer** — `sdk/`, `explorer/`: TypeScript SDK, faucet, explorer.
 5. **Tests / Security / Docs** — reviews every lane before push, threat model, daily log.
@@ -13,16 +13,16 @@ Start: 29 Dec 2026 (Day 1). End: 28 Jan 2027 (Day 30). Rust node, Move contracts
 - Day 1: Workspace, core types, consensus sampling, Move coin/account modules, node CLI, SDK
 - Day 2: Genesis config, validator set, block production in one node
 - Day 3: Move VM integration spike: aptos-move crates vs sui-move, decision recorded
-- Day 4: Transaction pool, signatures (ed25519), account sequence numbers
-- Day 5: Storage layer, state tree design, persistence across restarts
-- Day 6: Networking design, peer discovery, block gossip (libp2p evaluation)
-- Day 7: Local single-node chain smoke test, threat model v1
+- Day 4: Sui Move switch day — rewrite coin/agent_account/validator_set/identity in Sui Move, delete account, object inputs in Rust + SDK, README/roadmap to Apache-2.0 stack (done 1 Jan 2027)
+- Day 5: Transaction pool, ed25519 signatures (domain-separated canonical encoding, verify_strict), sequence + object-version conflict checks, admission counters, invariant negative tests
+- Day 6: Storage layer, object store design, persistence across restarts
+- Day 7: Networking design, peer discovery, block gossip (libp2p evaluation), local single-node smoke test, threat model v1
 
 ## Week 2 — Validators and Move execution
 - Day 8: 5-validator local network, Snowman sampling between real processes
-- Day 9: Move VM executes coin transfer module
-- Day 10: Agent account Move module with spending limits, Move tests
-- Day 11: Identity registry Move module, consent and revocation
+- Day 9: Move VM executes coin transfer in the Rust node (pinned move-vm-runtime revision + licence inventory recorded; proof gate for any public testnet claim)
+- Day 10: Agent account hardening (cap-to-object binding, limits edge cases), Sui Prover spec evaluation
+- Day 11: Identity registry hardening (owned registry, consent, revocation, off-chain verification flow)
 - Day 12: RPC: submit transaction, query account, query block
 - Day 13: SDK against local RPC, faucet
 - Day 14: End-to-end demo: wallet to Move transfer to explorer

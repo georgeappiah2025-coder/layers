@@ -1,16 +1,16 @@
 # Layers
 
-### A Layer 1 for agent-native finance. Rust node. Move contracts. Avalanche-style finality.
+### A Layer 1 for agent-native finance. Rust node. Sui Move contracts. Avalanche-style finality.
 
 Layers is a sovereign Layer 1 blockchain being built in the open over 30 days, with one tested increment pushed to GitHub every day. It combines three ideas that have not been combined in one chain:
 
 1. **Avalanche-style consensus** — validators repeatedly sample each other until a block preference snowballs into finality, targeting sub-second confirmation without a single leader bottleneck.
 2. **A Rust node** — memory-safe, high-performance networking, storage, consensus and RPC, with no garbage collector pauses in the hot path.
-3. **Move smart contracts** — assets are resources that cannot be copied, double-spent or silently dropped by a contract bug. The language enforces what EVM developers have to remember.
+3. **Sui Move smart contracts** — assets are resources that cannot be copied, double-spent or silently dropped by a contract bug. The language enforces what EVM developers have to remember.
 
 On top of that base, Layers ships two framework modules most chains leave to applications: **agent accounts** with on-chain spending rules, and **consent-based financial identity**. The first users are builders of payments and AI-agent products in Africa, where mobile money proved the demand and the next step is programmable, cross-border, agent-ready money.
 
-> **Status: Day 3 of 30.** Testnet prototype. No mainnet, no token sale, no real funds, not audited. Everything below separates what is built and tested today from what is on the roadmap, because this repository is the product record we will raise funding on.
+> **Status: Day 5 of 30 — transaction pool and ed25519 signatures.** Testnet prototype. No mainnet, no token sale, no real funds, not audited. Everything below separates what is built and tested today from what is on the roadmap, because this repository is the product record we will raise funding on.
 
 ## The problem
 
@@ -26,7 +26,7 @@ Money is becoming programmable and agents are starting to spend it, but the chai
 | Layer | What Layers does | Why it matters |
 |---|---|---|
 | Consensus | Snowman-style repeated subsampling in Rust (`crates/layers-consensus`) | Fast finality, scales with validator count, no leader to stall or censor |
-| Execution | Move VM modules (`move/`) | Resource safety: coins cannot be copied or dropped, enforced by the language |
+| Execution | Sui Move modules (`move/`), object model | Resource safety: coins cannot be copied or dropped, enforced by the language |
 | Node | Rust workspace (`crates/`) | Performance and memory safety for validators running on modest hardware |
 | Agent accounts | Move module with per-transaction and daily limits, recipient allowlists, owner pause | AI agents can spend safely inside rules the owner sets on-chain |
 | Identity | Consent-based hashed identity records, revocable by the subject | Financial history the owner controls and can carry between products |
@@ -37,7 +37,7 @@ Layers is a sovereign Layer 1 with its own validator set and its own rules. It i
 ## Why now
 
 - AI agents are moving from answering questions to taking actions, including payments. The account model for that world does not exist yet on a major chain.
-- Move has proven itself in production on Aptos and Sui, but no Move chain combines it with Avalanche-style sampling consensus and an agent-account framework.
+- Move has proven itself in production on Sui, but no Move chain combines it with Avalanche-style sampling consensus and an agent-account framework. Layers builds on Sui Move because its VM, execution and framework code are Apache-2.0 today, with no competing-chain prohibition (decision record: [`docs/SUI-SWITCH-INVESTIGATION.md`](docs/SUI-SWITCH-INVESTIGATION.md)).
 - African payment volume is already digital through mobile money. The missing piece is a programmable settlement layer builders can actually build on, with fees and finality that fit the market.
 - Rust has become the default language for new chain infrastructure, so validator and contributor talent compounds instead of fighting the stack.
 
@@ -49,7 +49,7 @@ flowchart TD
     B --> C[Transaction pool]
     C --> D[Snowman-style consensus<br/>repeated validator sampling]
     D --> E[Move VM execution]
-    E --> F[Framework modules<br/>coin · account · agent account · identity]
+    E --> F[Framework modules<br/>tlay · agent account · validator set · identity]
     E --> G[State storage]
     D --> H[Validator set<br/>own rules, own staking design]
 ```
@@ -57,30 +57,30 @@ flowchart TD
 - `crates/layers-types` — core types: addresses, hashes, transactions, blocks, validators, genesis.
 - `crates/layers-consensus` — the Snowman preference and finality state machine: sample size `k`, quorum `alpha`, decision threshold `beta`.
 - `crates/layers-node` — node binary and CLI: genesis initialisation, status, dev boot.
-- `move/` — framework modules in Move: `coin`, `account`, `agent_account`, `identity`.
+- `move/` — framework modules in Sui Move: `tlay` (TreasuryCap coin), `agent_account` (shared vault), `validator_set` (shared set + AdminCap), `identity` (owned registry, off-chain verification).
 - `sdk/` — TypeScript SDK for wallets and applications.
 - `explorer/`, `node/`, `chain/`, `docs/` — explorer and faucet design, validator operations, genesis template, roadmap and daily log.
 
 ## What is built today
 
-Day 3, 31 December 2026, verified by running the tests, not by assertion:
+Day 5, 2 January 2027, verified by running the tests, not by assertion:
 
 | Component | State | Proof |
 |---|---|---|
-| Rust core types, genesis, validator set and execution boundary | Built | 22 unit tests pass, including genesis validation, proposer rotation, block-link checks and Move entry-function request/outcome invariants |
+| Rust core types, genesis, validator set, execution boundary and transaction signing | Built | 40 unit tests pass, including genesis validation, proposer rotation, block-link checks, Sui object inputs, and ed25519 `verify_strict` over domain-separated canonical signing bytes (sender = public key, provisional; known-answer vector shared with the SDK) |
 | Snowman-style consensus state machine | Built | 7 unit tests pass, including finalisation, preference switching and confidence reset |
-| Rust node CLI and single-node block production | Built | `init`, `status`, `run --dev --blocks N` linked blocks in memory, `vm` reports Move VM status honestly (not embedded, execution disabled); 12 unit tests pass. In-memory only, no persistence, networking or finality yet |
-| Move framework modules | Compiled and tested | All 5 modules compile with Aptos CLI 9.7.0 (`--fail-on-warning`), 9 unit tests pass; `agent_account` has no tests yet. VM not embedded in the node until Day 9 |
-| TypeScript SDK | Built | 24 tests pass against mocked RPC, including validator-set, block and provisional unsigned Move entry-function calls (no public RPC yet) |
+| Rust node CLI, single-node block production and transaction pool | Built | `init`, `status`, `run --dev --blocks N` linked blocks in memory, `vm` reports Sui Move VM status honestly (not embedded, execution disabled); transaction pool with signature/sequence/duplicate/equivocation/owned-object-conflict admission checks and per-reason rejection counters (`docs/TX-POOL.md`); 23 unit tests pass. In-memory only, no persistence, networking or finality yet |
+| Sui Move framework modules | Compiled and tested | All 4 modules build with sui 1.86.1 (`--warnings-are-errors`), 31 test_scenario tests pass including 18 agent-vault tests (every owner-only entry point has a non-owner abort test); account module deleted in the switch. VM not embedded in the node until Day 9; builds on this VM use a locally extracted framework (see `move/README.md`) |
+| TypeScript SDK | Built | 42 tests pass, including object inputs, BigInt abort codes, coin-object selection, canonical signing bytes byte-identical to Rust, ed25519 sign/verify, and dry-run effects preview validation against mocked RPC (no public RPC yet) |
 | Validator operations | Documented | Local network plan, runbook, health check |
 
-Not built yet, and not claimed: networking between validators, Move VM integration, persistent storage, public RPC, public testnet, staking, bridge. Each has a dated milestone below.
+Not built yet, and not claimed: networking between validators, Move VM integration, persistent storage, public RPC, public testnet, staking, bridge. The pool admits signed transactions but nothing executes them until the Day 9 VM proof; admission is not execution. Each has a dated milestone below.
 
 ## The 30-day build
 
 One tested increment pushed every day from 29 December 2026 to 28 January 2027. Full plan in [`docs/ROADMAP-30-DAYS.md`](docs/ROADMAP-30-DAYS.md), daily record in [`docs/DAILY-LOG.md`](docs/DAILY-LOG.md).
 
-- **Week 1 — Rust chain skeleton.** Genesis, validator set, single-node block production, Move VM integration spike and decision, transaction pool with signatures, storage, networking design.
+- **Week 1 — Rust chain skeleton.** Genesis, validator set, single-node block production, Move VM spike, Sui Move switch (Day 4), transaction pool with signatures, storage, networking design.
 - **Week 2 — Validators and Move execution.** Five-validator local network running Snowman sampling between real processes, Move coin transfers executing, agent account and identity modules tested, RPC, SDK and faucet against the local chain.
 - **Week 3 — Public testnet.** Validators online, public RPC and explorer, staking design, bridge design, load test with finality and throughput measured and published, whatever the numbers are.
 - **Week 4 — Hardening.** Validator upgrades and incident drills, monitoring, developer docs, SDK v0.1, external review scope, `v0.1.0-testnet` release, mainnet decision gate.
@@ -123,7 +123,7 @@ cargo run -p layers-node -- run --dev --blocks 3   # single node, in memory
 cd sdk && node --test
 ```
 
-Move modules live in `move/sources/` and compile and test with Aptos CLI 9.7.0 (`aptos move test`, 9 tests). The Day 3 spike decision is recorded in [`docs/MOVE-VM-SPIKE.md`](docs/MOVE-VM-SPIKE.md): Aptos Move on technical grounds (global-storage dialect fit, working tooling, no Move VM crates on crates.io for either Aptos or Sui, so embedding means a pinned git dependency), with a hard legal gate — aptos-core's current licence restricts launching another blockchain from its code, so a commercial licence, an Apache-2.0-converted revision, or switching to Sui must be settled before any public testnet. The VM is not embedded in the Rust node yet; that is Day 9.
+Move modules live in `move/sources/` and build and test with sui 1.86.1 (`sui move build --warnings-are-errors`, `sui move test`, 31 tests; on the build VM a locally extracted framework is used because the implicit framework git clone hangs through the proxy — see `move/README.md` and `node/scripts/vendor-sui-framework.sh`). Day 4 switched the dialect from Aptos Move to Sui Move: the Sui VM, execution and framework are Apache-2.0 with no competing-chain prohibition, while aptos-core's current licence restricts launching another blockchain. The investigation and decision are recorded in [`docs/SUI-SWITCH-INVESTIGATION.md`](docs/SUI-SWITCH-INVESTIGATION.md). The VM is not embedded in the Rust node yet; embedding uses a pinned git revision of `move-vm-runtime` with Layers-owned state, gas and natives, and is proven only when a coin transfer executes in the node on Day 9.
 
 ## Testnet parameters
 
@@ -145,4 +145,4 @@ We are building Layers in public for 30 days to earn the right to raise: a worki
 
 ## Licence
 
-MIT, as declared in the workspace `Cargo.toml`.
+MIT (see `LICENSE`), as declared in the workspace `Cargo.toml`. Third-party licences are inventoried in `docs/LICENCE-INVENTORY.md` with a `deny.toml` allow-list gate.

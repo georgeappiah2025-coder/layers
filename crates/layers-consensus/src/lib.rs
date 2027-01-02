@@ -1,6 +1,7 @@
 //! Snowman-style consensus for Layers.
 //!
-//! Layers is a Layer 1 like Avalanche, built in Rust with Move contracts.
+//! Layers is a Layer 1 like Avalanche, built in Rust with Sui Move
+//! contracts.
 //! This crate implements the core of the Avalanche family approach for a
 //! linear chain (Snowman, built on Snowball): a validator repeatedly polls
 //! a small random sample of other validators, adopts the preference a quorum

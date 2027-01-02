@@ -13,8 +13,18 @@
     "status": "Snowman-style state machine implemented in layers-consensus, not yet networked; single-node block production in layers-node"
   },
   "execution": {
-    "vm": "move",
-    "status": "planned, Move VM integration not yet implemented in layers-node"
+    "vm": "sui-move (move-vm-runtime)",
+    "dialect": "sui move (object model)",
+    "licence": "Apache-2.0 (pinned revision inventory pending Day 9)",
+    "framework_address": "0x0 placeholder; published package address assigned at genesis/publish",
+    "status": "planned, not yet embedded in layers-node; Day 9 coin transfer executing in the Rust node is the proof",
+    "genesis_objects": [
+      "TreasuryCap for tLAY (8 decimals), held by the genesis mint authority",
+      "AdminCap for validator-set administration",
+      "shared ValidatorSet object, created at genesis",
+      "Clock object, created at genesis and advanced by consensus",
+      "identity registry is an owned object per owner, verified off-chain; it is not a shared genesis object"
+    ]
   },
   "validators": [
     {

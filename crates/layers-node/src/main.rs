@@ -1,4 +1,4 @@
-//! Layers node CLI — Day 2 testnet prototype.
+//! Layers node CLI — Day 4 testnet prototype (Sui Move switch day).
 //!
 //! `run --dev` produces blocks on a single in-memory node (see
 //! [`chain::SingleNodeChain`]). It does not run networking, consensus
@@ -6,6 +6,11 @@
 //! for a live chain.
 
 mod chain;
+// Admission checks and counters land on Day 5 ahead of the run loop
+// consuming the pool, so most of the module is exercised by its tests
+// only until block production takes transactions from it.
+#[allow(dead_code)]
+mod txpool;
 mod vm;
 
 use std::env;
@@ -40,8 +45,18 @@ fn genesis_json() -> &'static str {
     "status": "Snowman-style state machine implemented in layers-consensus, not yet networked; single-node block production in layers-node"
   },
   "execution": {
-    "vm": "move",
-    "status": "planned, Move VM integration not yet implemented in layers-node"
+    "vm": "sui-move (move-vm-runtime)",
+    "dialect": "sui move (object model)",
+    "licence": "Apache-2.0 (pinned revision inventory pending Day 9)",
+    "framework_address": "0x0 placeholder; published package address assigned at genesis/publish",
+    "status": "planned, not yet embedded in layers-node; Day 9 coin transfer executing in the Rust node is the proof",
+    "genesis_objects": [
+      "TreasuryCap for tLAY (8 decimals), held by the genesis mint authority",
+      "AdminCap for validator-set administration",
+      "shared ValidatorSet object, created at genesis",
+      "Clock object, created at genesis and advanced by consensus",
+      "identity registry is an owned object per owner, verified off-chain; it is not a shared genesis object"
+    ]
   },
   "validators": [
     {
@@ -94,8 +109,9 @@ fn print_usage() {
          run     Produce N empty blocks (default 3, max 1000) on a single\n\
          \x20       in-memory dev node; no peers, no consensus finality,\n\
          \x20       no Move execution, nothing persisted\n\
-         vm      Print Move VM backend and execution status as JSON;\n\
-         \x20       execution is not enabled until Day 9"
+         vm      Print Move VM backend and execution status as JSON\n\
+         \x20       (`vm smoke` is the same report); execution is not\n\
+         \x20       enabled until the Day 9 coin-transfer proof"
     );
 }
 
@@ -166,7 +182,7 @@ fn cmd_status() -> ExitCode {
     println!("  network:  {NETWORK}");
     println!("  version:  {VERSION}");
     println!("  coin:     tLAY (8 decimals, testnet only, no value)");
-    println!("  status:   Day 2 prototype; single-node in-memory block production, networking and consensus finality not yet implemented");
+    println!("  status:   Day 4 prototype; Sui Move chosen but not embedded, single-node in-memory block production, networking and consensus finality not yet implemented");
     println!("WARNING: testnet prototype only. No mainnet, no real funds, not audited.");
     ExitCode::SUCCESS
 }
@@ -214,7 +230,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
         i += 1;
     }
     if !dev {
-        eprintln!("error: only `layers-node run --dev [--blocks N]` exists on Day 2");
+        eprintln!("error: only `layers-node run --dev [--blocks N]` exists in this prototype");
         print_usage();
         return ExitCode::from(2);
     }
@@ -289,7 +305,7 @@ fn main() -> ExitCode {
         Some("init") => cmd_init(&args[1..]),
         Some("status") if args.len() == 1 => cmd_status(),
         Some("run") => cmd_run(&args[1..]),
-        Some("vm") if args.len() == 1 => cmd_vm(),
+        Some("vm") if args.len() == 1 || (args.len() == 2 && args[1] == "smoke") => cmd_vm(),
         Some("help" | "--help" | "-h") => {
             print_usage();
             ExitCode::SUCCESS
@@ -321,6 +337,14 @@ mod tests {
             5
         );
         assert!(g.contains("\"testnet_only\": true"));
+        // Day 4 Sui switch: backend, placeholder package address and the
+        // genesis system objects are recorded in the template.
+        assert!(g.contains("\"vm\": \"sui-move (move-vm-runtime)\""));
+        assert!(g.contains("0x0 placeholder"));
+        assert!(g.contains("\"genesis_objects\""));
+        assert!(g.contains("TreasuryCap"));
+        assert!(g.contains("shared ValidatorSet object"));
+        assert!(g.contains("Clock object"));
     }
 
     #[test]

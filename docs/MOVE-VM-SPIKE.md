@@ -1,7 +1,7 @@
 # Move VM Spike — Day 3 Decision Record
 
 Date: 31 December 2026 (Day 3 of 30)
-Status: decision recorded; VM not yet embedded
+Status: SUPERSEDED on Day 4 (1 Jan 2027) by the Sui Move switch — see docs/SUI-SWITCH-INVESTIGATION.md. Kept as the Day 3 record; VM not yet embedded
 Scope: testnet prototype only — network `layers-testnet-1`, native testnet coin
 `tLAY` (8 decimals, no value), no mainnet, no token sale, no real funds, not
 audited.

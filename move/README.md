@@ -1,108 +1,113 @@
 # Layers Move Framework
 
 Move smart contracts for Layers, a Layer 1 like Avalanche built in Rust.
-Testnet prototype only. No mainnet, no token sale, no real funds, not audited.
+Network `layers-testnet-1`, native testnet coin `tLAY` (8 decimals).
+Testnet prototype only: no mainnet, no token sale, no real funds, not
+audited.
 
-## Honest status
+## Dialect: Sui Move (switched Day 4, 1 January 2027)
 
-**Compiled and unit-tested, Day 3 (31 Dec 2026).** With Aptos CLI 9.7.0
-(pre-compiled Ubuntu 24.04 x86_64 release, SHA-256 verified against the
-published release digest, installed at `~/.local/bin/aptos`):
-
-- `aptos move compile` succeeds for all five modules
-  (`account`, `coin`, `agent_account`, `identity`, `validator_set`),
-  including with `--fail-on-warning`.
-- `aptos move test` passes **9/9 tests, 0 failed**: account 1, coin 2,
-  identity 2, validator_set 4. `agent_account` has **no tests yet**;
-  its limit/allowlist/pause tests are Day 10 work.
-- The toolchain does not bundle the standard library, so `Move.toml`
-  now pins `MoveStdlib` to the `aptos-cli-v9.7.0` tag of aptos-core.
-  The first compile fetches that git dependency (a large repository;
-  expect it to take a while), after which
-  `--skip-fetch-latest-git-deps` reuses the local cache.
-- Licence warning: aptos-core is under the Aptos Foundation
-  "Innovation-Enabling Source Code License", not Apache-2.0. It
-  restricts using the code to create or deploy a blockchain outside
-  personal, non-production, non-commercial environments. The pinned
-  dependency is for compiling and testing this testnet prototype;
-  shipping a VM or stdlib derived from aptos-core needs a licence
-  decision and legal review before any public testnet.
-
-What this does **not** prove: the Move VM is not embedded in the Rust
-node yet (that is Day 9), so no module has executed inside Layers,
-against Layers state, gas, or chain time. This is not an audit.
-
-## Dialect choice
-
-Aptos-style Move is the reference dialect:
-- `module layers::coin` style modules at a named address (`layers = 0x1`,
-  a placeholder to confirm at genesis)
-- Resources with `key`/`store`, linear types with no `copy`/`drop` for coins
-- Entry functions, abort codes, `#[test]` unit tests
-
-Modules use only the Move standard library (`std::signer`, `std::vector`,
-and signer injection in tests), pinned in `Move.toml` as above, so the
-Day 3 spike can still evaluate either VM. Framework services are not
-used yet:
-- **Events:** payload structs are defined in `coin.move`, but emission needs
-  the framework event API chosen in the spike.
-- **Chain time:** `agent_account::execute` and `identity::is_valid` take
-  `now_secs` as a parameter. The node must supply chain time, never the
-  caller, and the spike should replace this with the framework timestamp.
-- **Signers in tests:** `std::unit_test::create_signer_for_testing` does
-  not exist in this stdlib (only `create_signers_for_testing(n)`, with
-  unspecified addresses). Tests use Move 2 signer injection instead,
-  e.g. `#[test(alice = @0xA11CE)] fun test(alice: signer)`, verified
-  Day 3. Note `layers = 0x1` is also `std`'s address; confirm the
-  framework address at genesis.
+This package is written in **Sui Move** (Move 2024 edition, package
+`layers`, address `layers = "0x0"` assigned at publish). It replaced the
+previous Aptos-dialect modules on Day 4 because the Sui VM, execution
+and framework code are Apache-2.0 with no competing-chain prohibition;
+see `docs/SUI-SWITCH-INVESTIGATION.md` at the repo root. The old `coin`
+module became `tlay` (one-time witness + `TreasuryCap`), the old
+`account` module was deleted (sender comes from `TxContext`; replay and
+auth are node-level), and `agent_account`, `validator_set` and
+`identity` were rewritten around Sui objects, preserving their rules
+and, where a rule survives, their abort-code numbering.
 
 ## Modules
 
-| Module | What it does |
-|---|---|
-| `sources/coin.move` | tLAY testnet coin, 8 decimals. Mint capability held by the framework in `CoinInfo`, register/balance/transfer/burn, linear `Coin` resource that cannot be copied or dropped. |
-| `sources/account.move` | Account resource with sequence number (replay protection) and 32-byte ed25519 authentication key. |
-| `sources/agent_account.move` | Owner-funded vault an agent can spend from within per-transaction and per-day limits, recipient allowlist, instant owner pause and withdrawal. |
-| `sources/identity.move` | Consent-based hashed identity records. Subject-only grant/replace/revoke, no admin, no raw personal data, expiry and versioning. Self-asserted is not verified, and a hash is not a ZK proof. |
-| `sources/validator_set.move` | Genesis validator registry mirroring the Rust set: 5 validators, weight 20 each in the `layers-testnet-1` template, framework-managed adds, provisional round-robin proposer by height. Genesis registry only; staking design is Day 18. Real validator keys are generated offline, never in this repo. |
+| Module | Object model | What it does |
+|---|---|---|
+| `sources/tlay.move` | `TreasuryCap<TLAY>` owned by publisher, frozen `CoinMetadata` | tLAY coin: mint/burn by cap holder only, 8 decimals, mint/burn events |
+| `sources/agent_account.move` | `AgentVault` **shared** object holding `Balance<TLAY>` | Owner funds a vault; agent spends within per-tx + daily limits to allowlisted recipients; owner pause/withdraw/set_limits/set_agent/disallow; events on every mutation |
+| `sources/validator_set.move` | `ValidatorSet` **shared** object + `AdminCap` to publisher | Genesis validator registry: add with zero-address/zero-power/duplicate/overflow checks, `is_validator`, `count`, `total_voting_power`, `voting_power_of`, round-robin `proposer_for_height` |
+| `sources/identity.move` | `IdentityRegistry` **owned** object, `VecMap` records | Consent-based hashed identity records: grant/replace/revoke/revoke_all, versioning, clock-based expiry in milliseconds, no raw personal data |
 
-## How this maps to the Rust node
+## Object-model choices
 
-- The Rust node (crates/) runs consensus, networking, storage and RPC.
-- Transactions call Move entry functions; the embedded Move VM executes them
-  against the state tree. Resources above are the on-chain state.
-- `account::sequence_number` is checked by the node before execution and
-  incremented after acceptance, so replayed transactions abort.
-- Gas is paid in tLAY, which is why `coin` is a framework module, not a
-  user-deployed token.
-- The Day 3 spike decides how the VM is embedded (aptos-move crates vs
-  sui-move) and records the decision. Day 9 executes a coin transfer through
-  the real VM, Day 10 tests agent limits, Day 11 tests identity consent.
+- **Agent vault is shared.** Both owner and agent must reference it, so
+  it cannot be owned by either. Cost: every spend, pause and top-up on
+  the same vault serializes through consensus ordering, a single
+  high-frequency agent is bottlenecked by design, and clients need
+  version-conflict retries. Contention is per-vault, not global.
+- **Identity registry is owned, deliberately not shared.** A shared
+  registry would allow on-chain third-party verification but make
+  record types and grant/revoke timing publicly linkable to the
+  subject. Owned protects privacy; verification therefore happens
+  **off-chain**: the subject presents the registry (or a proof derived
+  from it) to a verifier, who checks the commitment against data the
+  subject reveals directly. The registry has `key` but not `store`, so
+  it cannot be transferred away from the subject, and the module emits
+  no events (an event naming a record type would leak what the owned
+  model protects). Records are a `VecMap`, not a `Table`, because
+  `revoke_all` must iterate.
+- **Capability custody is the admin model.** There is no privileged
+  framework signer. `TreasuryCap` possession is the whole mint
+  authority and `AdminCap` possession is the whole validator-admin
+  authority, so both are single points of compromise: at genesis they
+  go to multisig/cold custody, never a hot wallet. `AdminCap` has
+  `store` so custody can be transferred after genesis.
+- **Chain time** comes from `sui::clock::borrow()` (the shared Clock),
+  never from a caller-supplied timestamp. Identity expiry is stored as
+  `expires_at_ms` (Unix milliseconds, 0 = no expiry; valid while
+  clock time is strictly before expiry).
 
-## Test plan
+## Build and test here
 
-Written as `#[test]` in-module and passing 9/9 at first compile
-(Day 3, Aptos CLI 9.7.0):
-- coin: register, mint, transfer balances and supply; non-framework mint aborts
-- account: create, sequence increments
-- identity: grant/revoke validity and versioning; expiry boundary
-- validator_set: initialise, add 5 validators, total power/count,
-  proposer rotation including wrap; duplicate, zero voting power and
-  non-framework adds abort
+Toolchain: `sui 1.86.1` (testnet) at `~/.local/bin/sui`.
 
-To add on Days 9 to 11 once the VM runs:
-- agent account: over per-tx limit aborts, over daily limit aborts, window
-  reset after a day, non-allowlisted recipient aborts, paused aborts,
-  owner withdrawal while paused succeeds, non-agent execute aborts
-- coin: insufficient balance, unregistered recipient, double register
-- identity: short commitment aborts, revoke-all, replace after revoke
-- negative: nobody can grant/revoke records for another subject, nobody but
-  the framework can mint, agent cannot raise its own limits
+```sh
+cd move
+~/.local/bin/sui move build --warnings-are-errors
+~/.local/bin/sui move test
+```
 
-## Hard rules
+**Local-framework workaround:** on the Layers build VM the Sui CLI's
+implicit Sui framework git clone hangs through the proxy, so the
+committed `Move.toml` depends on a locally extracted framework outside
+the repo:
 
-- Testnet only, tLAY has no value.
-- No raw personal data on chain, only salted hash commitments.
-- No private keys or secrets in this repo, ever.
-- No claim of audit or throughput until measured. Compilation and
-  unit-test claims must name the CLI version and exact test count.
+```toml
+[dependencies]
+Sui = { local = "../../layers-spike-sui/framework/sui-framework" }
+```
+
+That path resolves from `move/` to
+`~/workspace/layers-spike-sui/framework/sui-framework` (extracted from
+the testnet-v1.86.1 release). On a normal network, delete the
+`[dependencies]` entry and let the Sui CLI resolve its implicit
+framework dependency; no source changes are needed. A fresh clone
+without that sibling directory will not build until the entry is
+removed or the framework is vendored. For the same reason `Move.lock`
+is gitignored in this directory (it would pin a local path) along with
+`build/`.
+
+## Honest status
+
+**Compiles and tests pass, Day 5 (2 January 2027).** With sui 1.86.1:
+`sui move build --warnings-are-errors` is clean and `sui move test`
+passes **31/31 tests** (tlay 1, agent_account 18, validator_set 6,
+identity 6) covering mint/burn/supply, agent spend/pause/daily-reset/
+limit and allowlist aborts, owner withdraw while paused,
+set_limits/set_agent/disallow, genesis 5x20 validators with proposer
+wrap and duplicate/zero/overflow aborts, and identity
+grant/replace/revoke/revoke_all/version/expiry/short-commitment aborts.
+Day 5 added the sender-authentication negative paths (invariant 2):
+the agent, as non-owner, aborts on withdraw, set_agent, set_limits,
+allow_recipient and disallow_recipient (joining the existing
+set_paused abort, so every owner-only entry point is covered), and the
+old agent aborts on spend after owner rotation. Identity grant/revoke
+and validator add have no equivalent abort test because they are
+structural: the owned registry and the `AdminCap` cannot be supplied
+by a non-subject/non-holder at all, so there is no sender check to
+exercise in the harness.
+
+What this does **not** prove: the Move VM is not embedded in the Rust
+node yet (that is Day 9), so no module has executed inside Layers,
+against Layers state, gas, object versioning or chain time. The tests
+run in Sui's test harness, not in a Layers node. This is not an audit,
+and nothing here is a mainnet or token-sale claim.

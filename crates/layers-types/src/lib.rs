@@ -1,19 +1,26 @@
-//! Core types for Layers, a Layer 1 like Avalanche built in Rust with Move
-//! smart contracts.
+//! Core types for Layers, a Layer 1 like Avalanche built in Rust with
+//! Sui Move smart contracts.
 //!
 //! Testnet prototype only. No mainnet, no token sale, no real funds.
 //!
-//! This crate uses only `std` so it compiles offline. In particular
-//! [`Block::hash`] is a deterministic, non-cryptographic mixing function for
-//! prototype block linking only. It must be replaced with a real hash
-//! function before any public testnet.
+//! The one external dependency is ed25519-dalek (BSD-3-Clause), used
+//! only to verify transaction signatures (see [`signing`]); signing
+//! exists only in tests, so the node never holds keys. In particular
+//! [`Block::hash`] is still a deterministic, non-cryptographic mixing
+//! function for prototype block linking only. It must be replaced with
+//! a real hash function before any public testnet.
 
 use std::fmt;
 use std::str::FromStr;
 
 pub mod execution;
+pub mod signing;
 
-pub use execution::{EntryFunctionId, ExecutionOutcome, ExecutionRequest};
+pub use execution::{
+    EntryFunctionId, ExecutionOutcome, ExecutionRequest, ObjectId, ObjectInput, ObjectRef,
+    SharedObjectInput,
+};
+pub use signing::{SignedTransaction, SigningError};
 
 /// Length in bytes of an [`Address`] and a [`Hash`].
 pub const ADDRESS_LEN: usize = 32;
@@ -205,10 +212,11 @@ impl From<[u8; HASH_LEN]> for Hash {
 
 /// A transaction submitted to Layers.
 ///
-/// `payload` is opaque at this layer: on Day 1 it will later carry a
-/// serialised Move entry-function call. Signatures are added on Day 4 of the
-/// roadmap, so a `Transaction` here is unsigned and must not be trusted from
-/// the network.
+/// `payload` is opaque at this layer: it will later carry a serialised
+/// Sui Move entry-function call. A `Transaction` here is unsigned and
+/// must not be trusted from the network; the signed form, with the
+/// object inputs the sender authorises, is [`SignedTransaction`], and
+/// pool admission verifies it before a transaction reaches a block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transaction {
     pub sender: Address,

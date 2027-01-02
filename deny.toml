@@ -1,0 +1,95 @@
+# Layers licence / advisory / source gate (cargo-deny).
+#
+# Added Day 5 (2 January 2027), applying the Day 4 Tests/Security/Docs
+# research improvement: commit the licence allow-list before the pinned
+# Move VM dependencies land (Day 9), so a non-permissive transitive
+# dependency cannot surface silently at fundraising diligence.
+# Testnet prototype only (layers-testnet-1, tLAY no value, not audited).
+#
+# Run before every push once cargo-deny is installed:
+#   cargo deny check licenses advisories sources
+# Install (developer machine / CI, not vendored in this repo):
+#   cargo install cargo-deny --locked
+#
+# Policy: permissive licences only. Anything not listed is denied,
+# including copyleft and unlicensed crates. MPL-2.0 is deliberately NOT
+# allowed: it is weak/file-level copyleft with source-disclosure duties
+# for modified MPL files, which is avoidable complexity for a stack that
+# chose Sui Move for Apache-2.0 certainty. If a future dependency is
+# MPL-2.0-only, it needs an explicit, recorded exception here (crate,
+# version, reason, who approved) rather than a blanket allow.
+#
+# Day 9 warning: the pinned `move-vm-runtime` git revision (see
+# docs/SUI-SWITCH-INVESTIGATION.md and docs/LICENCE-INVENTORY.md) will
+# FAIL the [sources] unknown-git denial below until an explicit
+# exception is added. That is intentional. On Day 9, add exactly one
+# narrow `allow-git` entry naming the pinned repository URL (and record
+# the pinned revision in docs/LICENCE-INVENTORY.md); do not pre-allow
+# git sources broadly, and do not allow other git hosts.
+
+[graph]
+# Check every target the workspace can build for, not only the host, so a
+# platform-gated dependency cannot hide a licence.
+all-features = true
+no-default-features = false
+
+[advisories]
+# RustSec advisory database; vulnerabilities and yanked crates fail.
+vulnerability = "deny"
+unmaintained = "warn"
+unsound = "deny"
+notice = "warn"
+yanked = "deny"
+# No advisory is ignored without a recorded reason and expiry. Example:
+# ignore = [
+#   { id = "RUSTSEC-0000-0000", reason = "not reachable: ...", expiry = "2027-01-01" },
+# ]
+ignore = []
+
+[licenses]
+# Only these SPDX licences may appear anywhere in the dependency graph.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-DFS-2016",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Copyleft and unlicensed crates are hard failures, not warnings.
+copyleft = "deny"
+unlicensed = "deny"
+# A licence on the allow-list that nothing uses is stale policy: warn so
+# it gets pruned instead of silently widening the gate.
+unused-allowed-license = "warn"
+# Require high-confidence licence detection from crate licence files.
+confidence-threshold = 0.93
+# No per-crate licence exceptions yet. Any future exception must name the
+# crate, version range, licence and reason, e.g.:
+# exceptions = [
+#   { allow = ["MPL-2.0"], name = "example-crate", version = "*", reason = "..." },
+# ]
+exceptions = []
+
+[bans]
+# Duplicate versions of one crate are a review smell (and double the
+# licence/audit surface), but not yet a hard failure for a prototype.
+multiple-versions = "warn"
+wildcards = "deny"
+# No crate is banned by name yet; add entries here with a reason if a
+# dependency proves unmaintained, unsound or licence-hostile.
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# crates.io is the only allowed registry. Unknown registries and ALL git
+# sources are denied (see the Day 9 warning at the top: the pinned
+# move-vm-runtime git dependency needs one explicit allow-git entry then,
+# naming only that repository).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
